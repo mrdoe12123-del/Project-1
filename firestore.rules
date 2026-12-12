@@ -1,0 +1,345 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true &&
+         'email' in request.auth.token &&
+         request.auth.token.email.lower() == 'mrdoe12123@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function canUpload() {
+      return isAdmin();
+    }
+
+    // 3. Entity Validation Helpers
+    function isValidTrack(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 100 &&
+             (!('genre' in data) || (data.genre is string && data.genre.size() <= 40)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 400)) &&
+             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 350000)) &&
+             (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 2000)) &&
+             data.sourceType is string && (data.sourceType == 'url' || data.sourceType == 'chunks') &&
+             data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 25 &&
+             (data.sourceType == 'url' ? ('audioUrl' in data && data.audioUrl.size() >= 8) : data.chunkCount >= 1) &&
+             (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 20)) &&
+             data.visibility is string && data.visibility == 'published' &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+             (!('artistUserId' in data) || (data.artistUserId is string && data.artistUserId.size() >= 1 && data.artistUserId.size() <= 128)) &&
+             (!('playsCount' in data) || (data.playsCount is int && data.playsCount >= 0)) &&
+             (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0)) &&
+             data.downloadsCount is int && data.downloadsCount >= 0 &&
+             data.commentsCount is int && data.commentsCount >= 0;
+    }
+
+    function isValidAudioChunk(data) {
+      return data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 25 &&
+             data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 600000 &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+             data.visibility is string && data.visibility == 'published';
+    }
+
+    function isValidComment(data, trackId) {
+      return data.trackId is string && data.trackId == trackId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             data.visibility is string && data.visibility == 'published';
+    }
+
+    function isValidTrackRefEntry(data, trackId) {
+      return data.trackId is string && data.trackId == trackId;
+    }
+
+    function isValidFollower(data, userId) {
+      return data.userId is string && data.userId == userId;
+    }
+
+    function isValidBlogStats(data) {
+      return data.followerCount is int && data.followerCount >= 0;
+    }
+
+    function isValidArtistProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 100 &&
+             data.accountType is string && (data.accountType == 'artist' || data.accountType == 'listener') &&
+             data.primaryGenre is string && data.primaryGenre.size() >= 1 && data.primaryGenre.size() <= 40 &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 80)) &&
+             (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 350000)) &&
+             (!('socialLink' in data) || (data.socialLink is string && data.socialLink.size() <= 200));
+    }
+
+    function isValidUserSettings(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.autoPlayNext is bool &&
+             data.highQualityAudio is bool &&
+             data.showTrackNotes is bool &&
+             data.defaultSpeed is number && data.defaultSpeed >= 0.5 && data.defaultSpeed <= 2.0 &&
+             (!('payoutMobileNumber' in data) || (data.payoutMobileNumber is string && data.payoutMobileNumber.size() <= 30));
+    }
+
+    // 4. Collection Rules
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+      allow list, create, update, delete: if false;
+    }
+
+    match /uploaders/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+      allow list: if false;
+
+      allow create, update: if isSignedIn() &&
+                               request.auth.uid == userId &&
+                               isValidId(userId) &&
+                               incoming().userId is string && incoming().userId == userId &&
+                               incoming().passcode is string && incoming().passcode == '12123' &&
+                               incoming().keys().hasAll(['userId', 'passcode', 'unlockedAt']) &&
+                               incoming().keys().hasOnly(['userId', 'passcode', 'unlockedAt']) &&
+                               incoming().unlockedAt is timestamp && incoming().unlockedAt <= request.time;
+
+      allow delete: if false;
+    }
+
+    match /tracks/{trackId} {
+      allow get: if isSignedIn() && isValidId(trackId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && existing().visibility == 'published';
+
+      allow create: if canUpload() &&
+                       isValidId(trackId) &&
+                       isValidTrack(incoming()) &&
+                       incoming().uploadedBy == request.auth.uid &&
+                       (!('artistUserId' in incoming()) || incoming().artistUserId == request.auth.uid || isAdmin()) &&
+                       incoming().playsCount == 0 &&
+                       incoming().likesCount == 0 &&
+                       incoming().downloadsCount == 0 &&
+                       incoming().commentsCount == 0 &&
+                       incoming().keys().hasAll(['title', 'artist', 'sourceType', 'chunkCount', 'visibility', 'uploadedBy', 'playsCount', 'likesCount', 'downloadsCount', 'commentsCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'artist', 'genre', 'description', 'coverUrl', 'audioUrl', 'sourceType', 'chunkCount', 'durationLabel', 'visibility', 'uploadedBy', 'artistUserId', 'playsCount', 'likesCount', 'downloadsCount', 'commentsCount', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(trackId) &&
+                       isValidTrack(incoming()) &&
+                       incoming().uploadedBy == existing().uploadedBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'genre', 'description', 'coverUrl', 'audioUrl', 'sourceType', 'chunkCount', 'durationLabel', 'visibility', 'artistUserId', 'updatedAt'])) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['downloadsCount', 'updatedAt']) && incoming().downloadsCount == existing().downloadsCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) && incoming().commentsCount == existing().commentsCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['playsCount', 'updatedAt']) && incoming().playsCount == (('playsCount' in existing()) ? existing().playsCount + 1 : 1)) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) && (
+                           (incoming().likesCount == (('likesCount' in existing()) ? existing().likesCount + 1 : 1) &&
+                            !exists(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(trackId)) &&
+                            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(trackId))) ||
+                           ('likesCount' in existing() &&
+                            incoming().likesCount == existing().likesCount - 1 &&
+                            incoming().likesCount >= 0 &&
+                            exists(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(trackId)) &&
+                            !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/likes/$(trackId)))
+                         ))
+                       );
+
+      allow delete: if isValidId(trackId) && (isAdmin() || (isSignedIn() && (existing().uploadedBy == request.auth.uid || ('artistUserId' in existing() && existing().artistUserId == request.auth.uid))));
+
+      match /audioChunks/{chunkId} {
+        allow get: if isSignedIn() && isValidId(trackId) && isValidId(chunkId) && existing().visibility == 'published';
+        allow list: if isSignedIn() && isValidId(trackId) && existing().visibility == 'published';
+
+        allow create: if canUpload() &&
+                         isValidId(trackId) &&
+                         isValidId(chunkId) &&
+                         isValidAudioChunk(incoming()) &&
+                         incoming().uploadedBy == request.auth.uid &&
+                         incoming().keys().hasAll(['chunkIndex', 'dataBase64', 'uploadedBy', 'visibility', 'createdAt']) &&
+                         incoming().keys().hasOnly(['chunkIndex', 'dataBase64', 'uploadedBy', 'visibility', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         exists(/databases/$(database)/documents/tracks/$(trackId)) &&
+                         (isAdmin() || get(/databases/$(database)/documents/tracks/$(trackId)).data.uploadedBy == request.auth.uid);
+
+        allow update, delete: if isValidId(trackId) && isValidId(chunkId) && (isAdmin() || (isSignedIn() && existing().uploadedBy == request.auth.uid));
+      }
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(trackId) && isValidId(commentId) && existing().visibility == 'published';
+        allow list: if isSignedIn() && isValidId(trackId) && existing().visibility == 'published';
+
+        allow create: if isSignedIn() &&
+                         isValidId(trackId) &&
+                         isValidId(commentId) &&
+                         isValidComment(incoming(), trackId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['trackId', 'userId', 'authorName', 'text', 'visibility', 'createdAt']) &&
+                         incoming().keys().hasOnly(['trackId', 'userId', 'authorName', 'text', 'visibility', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         exists(/databases/$(database)/documents/tracks/$(trackId));
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(trackId) && isValidId(commentId) && (existing().userId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /users/{userId}/playlist/{trackId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(trackId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(trackId) &&
+                       isValidTrackRefEntry(incoming(), trackId) &&
+                       incoming().keys().hasAll(['trackId', 'addedAt']) &&
+                       incoming().keys().hasOnly(['trackId', 'addedAt']) &&
+                       incoming().addedAt is timestamp && incoming().addedAt <= request.time &&
+                       exists(/databases/$(database)/documents/tracks/$(trackId));
+
+      allow update: if false;
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(trackId);
+    }
+
+    match /users/{userId}/likes/{trackId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(trackId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(trackId) &&
+                       isValidTrackRefEntry(incoming(), trackId) &&
+                       incoming().keys().hasAll(['trackId', 'likedAt']) &&
+                       incoming().keys().hasOnly(['trackId', 'likedAt']) &&
+                       incoming().likedAt is timestamp && incoming().likedAt <= request.time &&
+                       exists(/databases/$(database)/documents/tracks/$(trackId));
+
+      allow update: if false;
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(trackId);
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(settingId) && settingId == 'preferences';
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(settingId) &&
+                       settingId == 'preferences' &&
+                       isValidUserSettings(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'autoPlayNext', 'highQualityAudio', 'showTrackNotes', 'defaultSpeed', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'autoPlayNext', 'highQualityAudio', 'showTrackNotes', 'defaultSpeed', 'payoutMobileNumber', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(settingId) &&
+                       settingId == 'preferences' &&
+                       isValidUserSettings(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['autoPlayNext', 'highQualityAudio', 'showTrackNotes', 'defaultSpeed', 'payoutMobileNumber', 'updatedAt']);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(settingId);
+    }
+
+    match /artistProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().accountType == 'artist';
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       isValidArtistProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'artistName', 'accountType', 'primaryGenre', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'artistName', 'accountType', 'primaryGenre', 'bio', 'location', 'avatarUrl', 'socialLink', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       (request.auth.uid == userId || isAdmin()) &&
+                       isValidId(userId) &&
+                       isValidArtistProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['artistName', 'accountType', 'primaryGenre', 'bio', 'location', 'avatarUrl', 'socialLink', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    match /followers/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       isValidFollower(incoming(), userId) &&
+                       incoming().keys().hasAll(['userId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+    }
+
+    match /blogStats/{statsId} {
+      allow get: if isSignedIn() && statsId == 'main';
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       statsId == 'main' &&
+                       isValidBlogStats(incoming()) &&
+                       incoming().keys().hasAll(['followerCount', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['followerCount', 'updatedAt']) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().followerCount == 1 &&
+                       !exists(/databases/$(database)/documents/followers/$(request.auth.uid)) &&
+                       existsAfter(/databases/$(database)/documents/followers/$(request.auth.uid));
+
+      allow update: if isSignedIn() &&
+                       statsId == 'main' &&
+                       isValidBlogStats(incoming()) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['followerCount', 'updatedAt']) && (
+                         (incoming().followerCount == existing().followerCount + 1 &&
+                          !exists(/databases/$(database)/documents/followers/$(request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/followers/$(request.auth.uid))) ||
+                         (incoming().followerCount == existing().followerCount - 1 &&
+                          incoming().followerCount >= 0 &&
+                          exists(/databases/$(database)/documents/followers/$(request.auth.uid)) &&
+                          !existsAfter(/databases/$(database)/documents/followers/$(request.auth.uid)))
+                       );
+
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,410 @@
+{
+  "entities": {
+    "Track": {
+      "title": "Track",
+      "description": "A music track published on Southeastern Blog.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Song title (1-120 chars)."
+        },
+        "artist": {
+          "type": "string",
+          "description": "Artist name (1-100 chars)."
+        },
+        "genre": {
+          "type": "string",
+          "description": "Optional genre label (up to 40 chars)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional release notes or description (up to 400 chars)."
+        },
+        "coverUrl": {
+          "type": "string",
+          "description": "Optional album cover HTTPS URL or compact base64 data URI."
+        },
+        "audioUrl": {
+          "type": "string",
+          "description": "Optional HTTPS streaming URL when sourceType is 'url'."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["url", "chunks"],
+          "description": "Audio storage source: 'url' for direct stream or 'chunks' for Firestore audioChunks."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of chunks in audioChunks subcollection (0 when sourceType is 'url')."
+        },
+        "durationLabel": {
+          "type": "string",
+          "description": "Optional formatted duration label such as '03:24'."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["published"],
+          "description": "Publication visibility state."
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "UID of the uploader or admin who published the track."
+        },
+        "artistUserId": {
+          "type": "string",
+          "description": "Optional UID of the target artist account this track was published onto."
+        },
+        "playsCount": {
+          "type": "integer",
+          "description": "Total stream play count."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total listener like count."
+        },
+        "downloadsCount": {
+          "type": "integer",
+          "description": "Total download count."
+        },
+        "commentsCount": {
+          "type": "integer",
+          "description": "Total comment count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "title",
+        "artist",
+        "sourceType",
+        "chunkCount",
+        "visibility",
+        "uploadedBy",
+        "playsCount",
+        "likesCount",
+        "downloadsCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AudioChunk": {
+      "title": "AudioChunk",
+      "description": "Base64-encoded audio segment for tracks uploaded directly from device.",
+      "type": "object",
+      "properties": {
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based sequential chunk index."
+        },
+        "dataBase64": {
+          "type": "string",
+          "description": "Base64 encoded audio bytes."
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "UID of uploading admin."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["published"],
+          "description": "Publication visibility state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when uploaded (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["chunkIndex", "dataBase64", "uploadedBy", "visibility", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "A community listener comment on a track.",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "Parent track document ID."
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the comment author."
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name or alias of the commenter (1-60 chars)."
+        },
+        "text": {
+          "type": "string",
+          "description": "Comment body text (1-500 chars)."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["published"],
+          "description": "Visibility state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when posted (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["trackId", "userId", "authorName", "text", "visibility", "createdAt"]
+    },
+    "PlaylistEntry": {
+      "title": "PlaylistEntry",
+      "description": "User's saved playlist track reference.",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "Saved track ID."
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when added (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["trackId", "addedAt"]
+    },
+    "LikeEntry": {
+      "title": "LikeEntry",
+      "description": "User's liked track reference.",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "Liked track ID."
+        },
+        "likedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when liked (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["trackId", "likedAt"]
+    },
+    "Follower": {
+      "title": "Follower",
+      "description": "Per-user follow marker for Southeastern Blog.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the follower."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when followed (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "BlogStats": {
+      "title": "BlogStats",
+      "description": "Aggregate blog follower counter.",
+      "type": "object",
+      "properties": {
+        "followerCount": {
+          "type": "integer",
+          "description": "Total number of followers (>= 0)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["followerCount", "updatedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Admin role assignment document.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of admin user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "UploaderAccess": {
+      "title": "UploaderAccess",
+      "description": "Passcode-verified uploader authorization marker.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the authorized uploader."
+        },
+        "passcode": {
+          "type": "string",
+          "description": "Verified upload passcode."
+        },
+        "unlockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when upload access was unlocked (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "passcode", "unlockedAt"]
+    },
+    "ArtistProfile": {
+      "title": "ArtistProfile",
+      "description": "Public artist or listener creator profile on Southeastern Blog (no PII).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the profile owner."
+        },
+        "artistName": {
+          "type": "string",
+          "description": "Public artist or display name (1-100 chars)."
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["artist", "listener"],
+          "description": "Account role mode: 'artist' or 'listener'."
+        },
+        "primaryGenre": {
+          "type": "string",
+          "description": "Primary music genre (1-40 chars)."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional artist biography (up to 300 chars)."
+        },
+        "location": {
+          "type": "string",
+          "description": "Optional city or region (up to 80 chars)."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional profile image HTTPS URL or compressed base64 data URI."
+        },
+        "socialLink": {
+          "type": "string",
+          "description": "Optional social or website link (up to 200 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "artistName", "accountType", "primaryGenre", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Private user playback, studio, and payout preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the settings owner."
+        },
+        "autoPlayNext": {
+          "type": "boolean",
+          "description": "Automatically play the next track when playback completes."
+        },
+        "highQualityAudio": {
+          "type": "boolean",
+          "description": "Enable high-clarity audio playback and offline caching."
+        },
+        "showTrackNotes": {
+          "type": "boolean",
+          "description": "Show release notes and artist credits in track details."
+        },
+        "defaultSpeed": {
+          "type": "number",
+          "description": "Preferred default playback speed (0.5 to 2.0)."
+        },
+        "payoutMobileNumber": {
+          "type": "string",
+          "description": "Optional private mobile money number for artist payouts (up to 30 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "autoPlayNext", "highQualityAudio", "showTrackNotes", "defaultSpeed", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/Track" },
+      "description": "Published music tracks on Southeastern Blog."
+    },
+    "/tracks/{trackId}/audioChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/AudioChunk" },
+      "description": "Audio byte chunks for uploaded tracks."
+    },
+    "/tracks/{trackId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Listener comments on a track."
+    },
+    "/users/{userId}/playlist/{trackId}": {
+      "schema": { "$ref": "#/entities/PlaylistEntry" },
+      "description": "Tracks saved to a user's personal playlist."
+    },
+    "/users/{userId}/likes/{trackId}": {
+      "schema": { "$ref": "#/entities/LikeEntry" },
+      "description": "Tracks liked by a user."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Private user account and playback settings."
+    },
+    "/artistProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/ArtistProfile" },
+      "description": "Public artist creator profiles on Southeastern Blog."
+    },
+    "/followers/{userId}": {
+      "schema": { "$ref": "#/entities/Follower" },
+      "description": "Individual follow state per user."
+    },
+    "/blogStats/{statsId}": {
+      "schema": { "$ref": "#/entities/BlogStats" },
+      "description": "Aggregate follower count for Southeastern Blog."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Admin allowlist documents."
+    },
+    "/uploaders/{userId}": {
+      "schema": { "$ref": "#/entities/UploaderAccess" },
+      "description": "Passcode-verified uploader authorization documents."
+    }
+  }
+}

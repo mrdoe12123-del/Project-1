@@ -1,0 +1,6 @@
+{
+  "name": "Southeastern Blog",
+  "description": "Music streaming, downloads, playlists, and community comments for Southeastern Blog by God's plan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
