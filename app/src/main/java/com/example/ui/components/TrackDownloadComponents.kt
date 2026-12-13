@@ -84,9 +84,9 @@ import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioSurfaceHigh
 import com.example.ui.theme.VibrantGold
 
-const val DOWNLOAD_USSD_CODE = "*144*2*1*1*0770251042*50#"
+const val DOWNLOAD_USSD_CODE = "*144*2*1*1*0770251042*10#"
 const val DOWNLOAD_RECIPIENT_NUMBER = "0770251042"
-const val DOWNLOAD_FEE_LABEL = "$50 LD"
+const val DOWNLOAD_FEE_LABEL = "$10 LD"
 
 @Composable
 fun HighQualityDownloadButton(

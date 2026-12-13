@@ -64,29 +64,34 @@ import com.example.ui.theme.VibrantGold
 
 @Composable
 fun AuthScreen(
+    skipAutoSignIn: Boolean = false,
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var isCheckingSession by remember { mutableStateOf(true) }
+    var isCheckingSession by remember(skipAutoSignIn) { mutableStateOf(!skipAutoSignIn) }
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingSession = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                isCheckingSession = false
-            },
-            scope = scope
-        )
+    LaunchedEffect(skipAutoSignIn) {
+        if (skipAutoSignIn) {
+            isCheckingSession = false
+        } else {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    isCheckingSession = false
+                    onAuthSuccess()
+                },
+                onUnauthenticated = {
+                    isCheckingSession = false
+                },
+                scope = scope
+            )
+        }
     }
 
     Box(

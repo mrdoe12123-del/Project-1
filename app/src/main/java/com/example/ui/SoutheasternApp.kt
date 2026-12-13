@@ -125,6 +125,7 @@ fun AppContent(
     onConsumeDeepLinkUri: () -> Unit = {}
 ) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var skipAutoSignIn by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
@@ -136,14 +137,19 @@ fun AppContent(
     val user = currentUser
     if (user == null) {
         AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            skipAutoSignIn = skipAutoSignIn,
+            onAuthSuccess = {
+                skipAutoSignIn = false
+                currentUser = Firebase.auth.currentUser
+            }
         )
     } else {
         key(user.uid) {
             SoutheasternHomeScreen(
                 user = user,
                 incomingDeepLinkUri = incomingDeepLinkUri,
-                onConsumeDeepLinkUri = onConsumeDeepLinkUri
+                onConsumeDeepLinkUri = onConsumeDeepLinkUri,
+                onSignedOut = { skipAutoSignIn = true }
             )
         }
     }
@@ -153,7 +159,8 @@ fun AppContent(
 private fun SoutheasternHomeScreen(
     user: FirebaseUser,
     incomingDeepLinkUri: Uri?,
-    onConsumeDeepLinkUri: () -> Unit
+    onConsumeDeepLinkUri: () -> Unit,
+    onSignedOut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -387,6 +394,7 @@ private fun SoutheasternHomeScreen(
                         onUploadClick = { viewModel.openUploadFlow() },
                         onViewDownloadsClick = { viewModel.openDownloadsLibrary() },
                         onSignOutClick = {
+                            onSignedOut()
                             viewModel.playerController.stop()
                             signOut(credentialManager = credentialManager, scope = scope)
                         },
@@ -514,6 +522,7 @@ private fun SoutheasternHomeScreen(
                         onOpenOfflineLibrary = { viewModel.openDownloadsLibrary() },
                         onClearOfflineCache = { viewModel.clearAllOfflineCache(context) },
                         onSignOutClick = {
+                            onSignedOut()
                             viewModel.playerController.stop()
                             signOut(credentialManager = credentialManager, scope = scope)
                         },
