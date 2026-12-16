@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.aistudio.southeasternblog.mqtpxz",
+      "sha256_cert_fingerprints": [
+        "72:A6:42:ED:53:AF:A0:1A:74:AC:4C:EE:1B:80:29:7E:A5:01:F7:B5:B1:F5:6D:E7:5D:EF:7E:F5:BC:01:E2:68"
+      ]
+    }
+  }
+]

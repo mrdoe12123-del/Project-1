@@ -416,3 +416,224 @@ test("Admin mrdoe12123@gmail.com can upload onto any artist account; non-admin c
   await assertSucceeds(aliceDb.collection("tracks").doc("for_alice_1").delete());
 });
 
+test("Short videos: any signed-in user can publish own short + chunks, view, download (+1), like atomically, and comment; impersonation blocked", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  const shortPayload = {
+    caption: "Studio freestyle preview #SoutheasternBlog",
+    creatorName: "God's plan",
+    soundTitle: "Original Sound - God's plan",
+    genre: "Afrobeats",
+    videoUrl: "https://example.com/short.mp4",
+    sourceType: "url",
+    chunkCount: 0,
+    visibility: "published",
+    uploadedBy: ADMIN_UID,
+    viewsCount: 0,
+    likesCount: 0,
+    downloadsCount: 0,
+    commentsCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Unauthenticated user cannot publish
+  await assertFails(
+    unauthDb.collection("shortVideos").doc("short_unauth").set({
+      ...shortPayload,
+      uploadedBy: ALICE_UID,
+    })
+  );
+
+  // Alice cannot impersonate another user's uploadedBy
+  await assertFails(
+    aliceDb.collection("shortVideos").doc("short_spoof").set({
+      ...shortPayload,
+      uploadedBy: BOB_UID,
+    })
+  );
+
+  // Any signed-in user (Alice) can publish her own chunked Short video
+  await assertSucceeds(
+    aliceDb.collection("shortVideos").doc("alice_short_1").set({
+      ...shortPayload,
+      creatorName: "Alice Vibes",
+      sourceType: "chunks",
+      chunkCount: 1,
+      uploadedBy: ALICE_UID,
+      artistUserId: ALICE_UID,
+    })
+  );
+  delete shortPayload.videoUrl;
+  await assertSucceeds(
+    aliceDb.collection("shortVideos").doc("alice_short_1").collection("videoChunks").doc("chunk_0").set({
+      chunkIndex: 0,
+      dataBase64: "SGVsbG8=",
+      uploadedBy: ALICE_UID,
+      visibility: "published",
+      createdAt: now,
+    })
+  );
+  // Bob cannot inject chunks into Alice's Short video
+  await assertFails(
+    bobDb.collection("shortVideos").doc("alice_short_1").collection("videoChunks").doc("chunk_1").set({
+      chunkIndex: 1,
+      dataBase64: "SGVsbG8=",
+      uploadedBy: BOB_UID,
+      visibility: "published",
+      createdAt: now,
+    })
+  );
+
+  // Admin can publish short video
+  await assertSucceeds(
+    adminDb.collection("shortVideos").doc("short_1").set({
+      ...shortPayload,
+      videoUrl: "https://example.com/short.mp4",
+    })
+  );
+
+  // Signed-in users can query published short videos
+  await assertSucceeds(
+    bobDb.collection("shortVideos").where("visibility", "==", "published").get()
+  );
+
+  // Viewer can increment viewsCount and downloadsCount by 1
+  await assertSucceeds(
+    bobDb.collection("shortVideos").doc("short_1").update({
+      viewsCount: 1,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("shortVideos").doc("short_1").update({
+      downloadsCount: 1,
+      updatedAt: new Date(Date.now() - 450),
+    })
+  );
+
+  // Atomic like coupled with shortLikes/{shortId}
+  const likeBatch = bobDb.batch();
+  likeBatch.set(
+    bobDb.collection("users").doc(BOB_UID).collection("shortLikes").doc("short_1"),
+    { shortId: "short_1", likedAt: new Date(Date.now() - 400) }
+  );
+  likeBatch.update(bobDb.collection("shortVideos").doc("short_1"), {
+    likesCount: 1,
+    updatedAt: new Date(Date.now() - 400),
+  });
+  await assertSucceeds(likeBatch.commit());
+
+  // Comment creation succeeds for signed-in viewer
+  await assertSucceeds(
+    aliceDb.collection("shortVideos").doc("short_1").collection("comments").doc("c1").set({
+      shortId: "short_1",
+      userId: ALICE_UID,
+      authorName: "Alice",
+      text: "Fire clip!",
+      visibility: "published",
+      createdAt: new Date(Date.now() - 300),
+    })
+  );
+});
+
+test("Unlimited chunk storage: admin can publish > 25 chunks for long tracks and 1-minute HD shorts", async () => {
+  const adminDb = adminContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    adminDb.collection("shortVideos").doc("hd_short_1m").set({
+      caption: "Full 1 minute studio session",
+      creatorName: "God's plan",
+      sourceType: "chunks",
+      chunkCount: 41,
+      durationLabel: "01:00",
+      visibility: "published",
+      uploadedBy: ADMIN_UID,
+      viewsCount: 0,
+      likesCount: 0,
+      commentsCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("shortVideos").doc("hd_short_1m").collection("videoChunks").doc("chunk_40").set({
+      chunkIndex: 40,
+      dataBase64: "SGVsbG8=",
+      uploadedBy: ADMIN_UID,
+      visibility: "published",
+      createdAt: now,
+    })
+  );
+});
+
+test("Use-Sound remixes: admin can link originalShortId, soundCreatorName, soundCreatorUserId; invalid IDs rejected", async () => {
+  const adminDb = adminContext().firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    adminDb.collection("shortVideos").doc("orig_short_1").set({
+      caption: "Original freestyle",
+      creatorName: "God's plan",
+      soundTitle: "Original Sound - God's plan",
+      genre: "Afrobeats",
+      videoUrl: "https://example.com/orig.mp4",
+      sourceType: "url",
+      chunkCount: 0,
+      visibility: "published",
+      uploadedBy: ADMIN_UID,
+      viewsCount: 0,
+      likesCount: 0,
+      commentsCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("shortVideos").doc("remix_short_1").set({
+      caption: "Camera duet reusing sound!",
+      creatorName: "Monrovia Star",
+      soundTitle: "Original Sound - God's plan",
+      originalShortId: "orig_short_1",
+      soundCreatorName: "God's plan",
+      soundCreatorUserId: ADMIN_UID,
+      genre: "Afrobeats",
+      videoUrl: "https://example.com/remix.mp4",
+      sourceType: "url",
+      chunkCount: 0,
+      visibility: "published",
+      uploadedBy: ADMIN_UID,
+      artistUserId: ALICE_UID,
+      viewsCount: 0,
+      likesCount: 0,
+      commentsCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    adminDb.collection("shortVideos").doc("remix_bad_id").set({
+      caption: "Bad parent id",
+      creatorName: "Monrovia Star",
+      originalShortId: "bad/id/with/slashes",
+      videoUrl: "https://example.com/remix.mp4",
+      sourceType: "url",
+      chunkCount: 0,
+      visibility: "published",
+      uploadedBy: ADMIN_UID,
+      viewsCount: 0,
+      likesCount: 0,
+      commentsCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});

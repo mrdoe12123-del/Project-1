@@ -46,7 +46,7 @@ service cloud.firestore {
              (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 350000)) &&
              (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 2000)) &&
              data.sourceType is string && (data.sourceType == 'url' || data.sourceType == 'chunks') &&
-             data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 25 &&
+             data.chunkCount is int && data.chunkCount >= 0 &&
              (data.sourceType == 'url' ? ('audioUrl' in data && data.audioUrl.size() >= 8) : data.chunkCount >= 1) &&
              (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 20)) &&
              data.visibility is string && data.visibility == 'published' &&
@@ -59,7 +59,7 @@ service cloud.firestore {
     }
 
     function isValidAudioChunk(data) {
-      return data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 25 &&
+      return data.chunkIndex is int && data.chunkIndex >= 0 &&
              data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 600000 &&
              data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
              data.visibility is string && data.visibility == 'published';
@@ -103,6 +103,41 @@ service cloud.firestore {
              data.showTrackNotes is bool &&
              data.defaultSpeed is number && data.defaultSpeed >= 0.5 && data.defaultSpeed <= 2.0 &&
              (!('payoutMobileNumber' in data) || (data.payoutMobileNumber is string && data.payoutMobileNumber.size() <= 30));
+    }
+
+    function isValidShortVideo(data) {
+      return data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 300 &&
+             data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 100 &&
+             (!('soundTitle' in data) || (data.soundTitle is string && data.soundTitle.size() <= 120)) &&
+             (!('originalShortId' in data) || isValidId(data.originalShortId)) &&
+             (!('soundCreatorName' in data) || (data.soundCreatorName is string && data.soundCreatorName.size() >= 1 && data.soundCreatorName.size() <= 100)) &&
+             (!('soundCreatorUserId' in data) || (data.soundCreatorUserId is string && data.soundCreatorUserId.size() >= 1 && data.soundCreatorUserId.size() <= 128)) &&
+             (!('genre' in data) || (data.genre is string && data.genre.size() <= 40)) &&
+             (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 350000)) &&
+             (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2000)) &&
+             data.sourceType is string && (data.sourceType == 'url' || data.sourceType == 'chunks') &&
+             data.chunkCount is int && data.chunkCount >= 0 &&
+             (data.sourceType == 'url' ? ('videoUrl' in data && data.videoUrl.size() >= 8) : data.chunkCount >= 1) &&
+             (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 20)) &&
+             data.visibility is string && data.visibility == 'published' &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 128 &&
+             (!('artistUserId' in data) || (data.artistUserId is string && data.artistUserId.size() >= 1 && data.artistUserId.size() <= 128)) &&
+             data.viewsCount is int && data.viewsCount >= 0 &&
+             data.likesCount is int && data.likesCount >= 0 &&
+             (!('downloadsCount' in data) || (data.downloadsCount is int && data.downloadsCount >= 0)) &&
+             data.commentsCount is int && data.commentsCount >= 0;
+    }
+
+    function isValidShortComment(data, shortId) {
+      return data.shortId is string && data.shortId == shortId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             data.visibility is string && data.visibility == 'published';
+    }
+
+    function isValidShortRefEntry(data, shortId) {
+      return data.shortId is string && data.shortId == shortId;
     }
 
     // 4. Collection Rules
@@ -241,6 +276,23 @@ service cloud.firestore {
       allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(trackId);
     }
 
+    match /users/{userId}/shortLikes/{shortId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(shortId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(shortId) &&
+                       isValidShortRefEntry(incoming(), shortId) &&
+                       incoming().keys().hasAll(['shortId', 'likedAt']) &&
+                       incoming().keys().hasOnly(['shortId', 'likedAt']) &&
+                       incoming().likedAt is timestamp && incoming().likedAt <= request.time &&
+                       exists(/databases/$(database)/documents/shortVideos/$(shortId));
+
+      allow update: if false;
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(shortId);
+    }
+
     match /users/{userId}/settings/{settingId} {
       allow get: if isSignedIn() && request.auth.uid == userId && isValidId(settingId) && settingId == 'preferences';
       allow list: if isSignedIn() && request.auth.uid == userId;
@@ -340,6 +392,84 @@ service cloud.firestore {
                        );
 
       allow delete: if false;
+    }
+
+    match /shortVideos/{shortId} {
+      allow get: if isSignedIn() && isValidId(shortId) && (existing().visibility == 'published' || isAdmin() || existing().uploadedBy == request.auth.uid);
+      allow list: if isSignedIn() && existing().visibility == 'published';
+
+      allow create: if isSignedIn() &&
+                       isValidId(shortId) &&
+                       isValidShortVideo(incoming()) &&
+                       incoming().uploadedBy == request.auth.uid &&
+                       (!('artistUserId' in incoming()) || incoming().artistUserId == request.auth.uid || isAdmin()) &&
+                       incoming().viewsCount == 0 &&
+                       incoming().likesCount == 0 &&
+                       (!('downloadsCount' in incoming()) || incoming().downloadsCount == 0) &&
+                       incoming().commentsCount == 0 &&
+                       incoming().keys().hasAll(['caption', 'creatorName', 'sourceType', 'chunkCount', 'visibility', 'uploadedBy', 'viewsCount', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['caption', 'creatorName', 'soundTitle', 'originalShortId', 'soundCreatorName', 'soundCreatorUserId', 'genre', 'thumbnailUrl', 'videoUrl', 'sourceType', 'chunkCount', 'durationLabel', 'visibility', 'uploadedBy', 'artistUserId', 'viewsCount', 'likesCount', 'downloadsCount', 'commentsCount', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(shortId) &&
+                       isValidShortVideo(incoming()) &&
+                       incoming().uploadedBy == existing().uploadedBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+                         ((isAdmin() || existing().uploadedBy == request.auth.uid) && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'creatorName', 'soundTitle', 'originalShortId', 'soundCreatorName', 'soundCreatorUserId', 'genre', 'thumbnailUrl', 'videoUrl', 'sourceType', 'chunkCount', 'durationLabel', 'visibility', 'artistUserId', 'updatedAt'])) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'updatedAt']) && incoming().viewsCount == existing().viewsCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['downloadsCount', 'updatedAt']) && incoming().downloadsCount == (('downloadsCount' in existing()) ? existing().downloadsCount + 1 : 1)) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) && incoming().commentsCount == existing().commentsCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) && (
+                           (incoming().likesCount == existing().likesCount + 1 &&
+                            !exists(/databases/$(database)/documents/users/$(request.auth.uid)/shortLikes/$(shortId)) &&
+                            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/shortLikes/$(shortId))) ||
+                           (incoming().likesCount == existing().likesCount - 1 &&
+                            incoming().likesCount >= 0 &&
+                            exists(/databases/$(database)/documents/users/$(request.auth.uid)/shortLikes/$(shortId)) &&
+                            !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/shortLikes/$(shortId)))
+                         ))
+                       );
+
+      allow delete: if isValidId(shortId) && (isAdmin() || (isSignedIn() && (existing().uploadedBy == request.auth.uid || ('artistUserId' in existing() && existing().artistUserId == request.auth.uid))));
+
+      match /videoChunks/{chunkId} {
+        allow get: if isSignedIn() && isValidId(shortId) && isValidId(chunkId) && existing().visibility == 'published';
+        allow list: if isSignedIn() && isValidId(shortId) && existing().visibility == 'published';
+
+        allow create: if isSignedIn() &&
+                         isValidId(shortId) &&
+                         isValidId(chunkId) &&
+                         isValidAudioChunk(incoming()) &&
+                         incoming().uploadedBy == request.auth.uid &&
+                         incoming().keys().hasAll(['chunkIndex', 'dataBase64', 'uploadedBy', 'visibility', 'createdAt']) &&
+                         incoming().keys().hasOnly(['chunkIndex', 'dataBase64', 'uploadedBy', 'visibility', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         exists(/databases/$(database)/documents/shortVideos/$(shortId)) &&
+                         (isAdmin() || get(/databases/$(database)/documents/shortVideos/$(shortId)).data.uploadedBy == request.auth.uid);
+
+        allow update, delete: if isValidId(shortId) && isValidId(chunkId) && (isAdmin() || (isSignedIn() && existing().uploadedBy == request.auth.uid));
+      }
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(shortId) && isValidId(commentId) && existing().visibility == 'published';
+        allow list: if isSignedIn() && isValidId(shortId) && existing().visibility == 'published';
+
+        allow create: if isSignedIn() &&
+                         isValidId(shortId) &&
+                         isValidId(commentId) &&
+                         isValidShortComment(incoming(), shortId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['shortId', 'userId', 'authorName', 'text', 'visibility', 'createdAt']) &&
+                         incoming().keys().hasOnly(['shortId', 'userId', 'authorName', 'text', 'visibility', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         exists(/databases/$(database)/documents/shortVideos/$(shortId));
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(shortId) && isValidId(commentId) && (existing().userId == request.auth.uid || isAdmin());
+      }
     }
   }
 }

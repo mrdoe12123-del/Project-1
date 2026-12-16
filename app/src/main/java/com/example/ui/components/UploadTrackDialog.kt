@@ -400,7 +400,7 @@ fun UploadTrackDialog(
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(audioFileName ?: "Select MP3 / WAV File (up to 6 MB)")
+                    Text(audioFileName ?: "Select MP3 / WAV File (Unlimited)")
                 }
             } else {
                 OutlinedTextField(

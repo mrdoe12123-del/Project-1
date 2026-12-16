@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Southeastern Blog — southeasternblog.com</title>
+  <meta name="description" content="Stream exclusive drops, download tracks, watch 1-minute Shorts, and connect with Southeastern Blog by God's plan." />
+  <style>
+    :root {
+      --bg: #07120c;
+      --surface: #102419;
+      --border: rgba(244, 196, 48, 0.35);
+      --gold: #f4c430;
+      --emerald: #2ee59d;
+      --text: #f3f7f4;
+      --muted: #a6bfb0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #123524 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 520px;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(46, 229, 157, 0.14);
+      border: 1px solid rgba(46, 229, 157, 0.45);
+      color: var(--emerald);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: 30px;
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+    .domain {
+      color: var(--gold);
+      font-weight: 700;
+      font-size: 15px;
+      margin-bottom: 16px;
+    }
+    p {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.55;
+      margin-bottom: 24px;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      padding: 14px 20px;
+      border-radius: 14px;
+      font-weight: 800;
+      font-size: 15px;
+    }
+    .btn-primary {
+      background: var(--gold);
+      color: #0b2416;
+    }
+    .btn-secondary {
+      background: rgba(46, 229, 157, 0.14);
+      border: 1px solid rgba(46, 229, 157, 0.5);
+      color: var(--emerald);
+    }
+    .footer {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">Owned by God's plan</span>
+    <h1>Southeastern Blog</h1>
+    <div class="domain">https://southeasternblog.com</div>
+    <p>
+      Stream music, save tracks offline, watch and record 1-minute Shorts with reusable sounds,
+      and connect directly with Southeastern Blog artists.
+    </p>
+    <div class="actions">
+      <a class="btn btn-primary" id="open-app-btn" href="southeasternblog://song">Open Southeastern Blog App</a>
+      <a class="btn btn-secondary" href="https://wa.me/231770251042?text=Hello%20Southeastern%20Blog!">Contact on WhatsApp (+231770251042)</a>
+    </div>
+    <div class="footer">Package: com.aistudio.southeasternblog.mqtpxz</div>
+  </main>
+  <script>
+    (function () {
+      var path = window.location.pathname || "/";
+      var params = new URLSearchParams(window.location.search);
+      var songId = params.get("song") || params.get("track");
+      var shortId = params.get("short");
+      var parts = path.split("/").filter(Boolean);
+      if (!songId && parts[0] === "song" && parts[1]) songId = parts[1];
+      if (!shortId && parts[0] === "short" && parts[1]) shortId = parts[1];
+      var deepLink = null;
+      if (shortId) deepLink = "southeasternblog://short/" + encodeURIComponent(shortId);
+      else if (songId) deepLink = "southeasternblog://song/" + encodeURIComponent(songId);
+      if (deepLink) {
+        var btn = document.getElementById("open-app-btn");
+        if (btn) btn.href = deepLink;
+        window.location.replace(deepLink);
+      }
+    })();
+  </script>
+</body>
+</html>

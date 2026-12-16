@@ -359,6 +359,151 @@
         }
       },
       "required": ["userId", "autoPlayNext", "highQualityAudio", "showTrackNotes", "defaultSpeed", "createdAt", "updatedAt"]
+    },
+    "ShortVideo": {
+      "title": "ShortVideo",
+      "description": "A TikTok-style vertical short video published on Southeastern Blog.",
+      "type": "object",
+      "properties": {
+        "caption": {
+          "type": "string",
+          "description": "Video caption or title (1-300 chars)."
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Creator or artist display name (1-100 chars)."
+        },
+        "soundTitle": {
+          "type": "string",
+          "description": "Optional audio/song credit label (up to 120 chars)."
+        },
+        "originalShortId": {
+          "type": "string",
+          "description": "Optional root ShortVideo ID whose sound is reused so remixes group under the original video."
+        },
+        "soundCreatorName": {
+          "type": "string",
+          "description": "Optional creator display name of the original sound owner (1-100 chars)."
+        },
+        "soundCreatorUserId": {
+          "type": "string",
+          "description": "Optional UID of the original sound owner (1-128 chars)."
+        },
+        "genre": {
+          "type": "string",
+          "description": "Optional category or music genre (up to 40 chars)."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Optional poster thumbnail HTTPS URL or data URI."
+        },
+        "videoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS video stream URL when sourceType is 'url'."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["url", "chunks"],
+          "description": "Video storage source: 'url' or 'chunks'."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of video chunks (0 when sourceType is 'url')."
+        },
+        "durationLabel": {
+          "type": "string",
+          "description": "Optional formatted duration label up to '01:00' (1 minute max)."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["published"],
+          "description": "Publication visibility state."
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "UID of the user who published the short video."
+        },
+        "artistUserId": {
+          "type": "string",
+          "description": "Optional UID of the artist account credited for this short."
+        },
+        "viewsCount": {
+          "type": "integer",
+          "description": "Total video view count."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total like count."
+        },
+        "downloadsCount": {
+          "type": "integer",
+          "description": "Total short video download count."
+        },
+        "commentsCount": {
+          "type": "integer",
+          "description": "Total comment count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "caption",
+        "creatorName",
+        "sourceType",
+        "chunkCount",
+        "visibility",
+        "uploadedBy",
+        "viewsCount",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VideoChunk": {
+      "title": "VideoChunk",
+      "description": "Base64-encoded video segment for short videos uploaded from device.",
+      "type": "object",
+      "properties": {
+        "chunkIndex": { "type": "integer" },
+        "dataBase64": { "type": "string" },
+        "uploadedBy": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["published"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chunkIndex", "dataBase64", "uploadedBy", "visibility", "createdAt"]
+    },
+    "ShortComment": {
+      "title": "ShortComment",
+      "description": "A viewer comment on a short video.",
+      "type": "object",
+      "properties": {
+        "shortId": { "type": "string" },
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["published"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shortId", "userId", "authorName", "text", "visibility", "createdAt"]
+    },
+    "ShortLikeEntry": {
+      "title": "ShortLikeEntry",
+      "description": "User's liked short video reference.",
+      "type": "object",
+      "properties": {
+        "shortId": { "type": "string" },
+        "likedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shortId", "likedAt"]
     }
   },
   "firestore": {
@@ -405,6 +550,22 @@
     "/uploaders/{userId}": {
       "schema": { "$ref": "#/entities/UploaderAccess" },
       "description": "Passcode-verified uploader authorization documents."
+    },
+    "/shortVideos/{shortId}": {
+      "schema": { "$ref": "#/entities/ShortVideo" },
+      "description": "Published TikTok-style vertical short videos on Southeastern Blog."
+    },
+    "/shortVideos/{shortId}/videoChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/VideoChunk" },
+      "description": "Video byte chunks for uploaded short videos."
+    },
+    "/shortVideos/{shortId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ShortComment" },
+      "description": "Comments on a short video."
+    },
+    "/users/{userId}/shortLikes/{shortId}": {
+      "schema": { "$ref": "#/entities/ShortLikeEntry" },
+      "description": "Short videos liked by a user."
     }
   }
 }

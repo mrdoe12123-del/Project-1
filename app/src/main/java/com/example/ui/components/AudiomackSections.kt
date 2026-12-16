@@ -26,10 +26,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -104,6 +107,7 @@ fun StudioTopBar(
     onViewDownloadsClick: () -> Unit = {},
     onOpenAccountClick: () -> Unit = {},
     onOpenSettingsClick: () -> Unit = {},
+    onContactWhatsAppClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -134,21 +138,14 @@ fun StudioTopBar(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Box(
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_southeastern_logo),
+                        contentDescription = "Southeastern Blog Logo",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(DeepForest)
-                            .border(1.5.dp, VibrantGold, RoundedCornerShape(13.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "SB",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = VibrantGold
-                        )
-                    }
+                            .size(46.dp)
+                            .clip(CircleShape)
+                    )
 
                     Column {
                         Text(
@@ -160,9 +157,11 @@ fun StudioTopBar(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Owned by God's plan",
+                            text = "Owned by God's plan • southeasternblog.com",
                             style = MaterialTheme.typography.labelMedium,
-                            color = VibrantGold
+                            color = VibrantGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -250,6 +249,17 @@ fun StudioTopBar(
                                 modifier = Modifier.testTag("open_account_settings_menu_item")
                             )
                             DropdownMenuItem(
+                                text = { Text("WhatsApp: ${WhatsAppContactHelper.WHATSAPP_DISPLAY_NUMBER}") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Chat, contentDescription = null, tint = EmeraldAccent)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onContactWhatsAppClick()
+                                },
+                                modifier = Modifier.testTag("whatsapp_menu_item")
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Sign Out") },
                                 leadingIcon = {
                                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
@@ -265,10 +275,11 @@ fun StudioTopBar(
                 }
             }
 
-            // Follow Blog Creator Pill
+            // Follow Blog Creator, Downloads & WhatsApp Pills
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
                 Surface(
                     onClick = onFollowClick,
@@ -325,6 +336,35 @@ fun StudioTopBar(
                         )
                         Text(
                             text = if (downloadedCount > 0) "Downloads • $downloadedCount" else "Downloads",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onContactWhatsAppClick,
+                    shape = RoundedCornerShape(10.dp),
+                    color = EmeraldAccent.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .height(38.dp)
+                        .testTag("topbar_whatsapp_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Chat,
+                            contentDescription = "Contact us on WhatsApp",
+                            tint = EmeraldAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "WhatsApp",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -838,12 +878,12 @@ fun EmptyStudioCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Image(
-                painter = painterResource(R.drawable.img_cover_default_1797009299813),
-                contentDescription = "Southeastern Blog Studio Vinyl",
+                painter = painterResource(R.drawable.ic_southeastern_logo),
+                contentDescription = "Southeastern Blog Logo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .size(92.dp)
+                    .clip(CircleShape)
             )
 
             Text(

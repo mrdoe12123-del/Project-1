@@ -63,21 +63,34 @@ import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.VibrantGold
 
 object SongLinkHelper {
-    private const val WEB_HOST = "southeasternblog.app"
+    const val WEB_HOST = "southeasternblog.com"
+    const val APP_DOMAIN_URL = "https://$WEB_HOST"
     private const val APP_SCHEME = "southeasternblog"
 
-    fun buildSongLink(track: Track): String = "https://$WEB_HOST/song/${track.id}"
+    fun buildSongLink(track: Track): String = "$APP_DOMAIN_URL/song/${track.id}"
 
     fun buildAppDeepLink(track: Track): String = "$APP_SCHEME://song/${track.id}"
+
+    fun buildShortLink(shortVideo: com.example.data.ShortVideo): String = "$APP_DOMAIN_URL/short/${shortVideo.id}"
+
+    fun buildShortAppDeepLink(shortVideo: com.example.data.ShortVideo): String = "$APP_SCHEME://short/${shortVideo.id}"
 
     fun buildShareText(track: Track): String = buildString {
         append("Listen to \"${track.title}\" by ${track.artist} on Southeastern Blog (Owned by God's plan)\n")
         append("Song Link: ${buildSongLink(track)}\n")
-        append("Open in App: ${buildAppDeepLink(track)}")
+        append("Open in App: ${buildAppDeepLink(track)}\n")
+        append("Website: $APP_DOMAIN_URL")
         val streamUrl = track.audioUrl?.trim()
         if (!streamUrl.isNullOrBlank()) {
             append("\nDirect Stream: $streamUrl")
         }
+    }
+
+    fun buildShortShareText(shortVideo: com.example.data.ShortVideo): String = buildString {
+        append("Watch \"${shortVideo.caption}\" by ${shortVideo.creatorName} on Southeastern Blog Shorts\n")
+        append("Short Link: ${buildShortLink(shortVideo)}\n")
+        append("Open in App: ${buildShortAppDeepLink(shortVideo)}\n")
+        append("Website: $APP_DOMAIN_URL")
     }
 
     fun launchSystemShare(context: Context, track: Track) {
@@ -87,6 +100,15 @@ object SongLinkHelper {
             putExtra(Intent.EXTRA_TEXT, buildShareText(track))
         }
         context.startActivity(Intent.createChooser(intent, "Share Song Link"))
+    }
+
+    fun launchSystemShortShare(context: Context, shortVideo: com.example.data.ShortVideo) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "${shortVideo.creatorName} on Southeastern Blog Shorts")
+            putExtra(Intent.EXTRA_TEXT, buildShortShareText(shortVideo))
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Short Video"))
     }
 
     fun extractTrackIdFromUri(uri: Uri?): String? {
@@ -100,6 +122,23 @@ object SongLinkHelper {
                 segments.firstOrNull()?.takeIf { it.isNotBlank() }
             }
             segments.size >= 2 && segments[0].equals("song", ignoreCase = true) -> {
+                segments[1].takeIf { it.isNotBlank() }
+            }
+            else -> null
+        }
+    }
+
+    fun extractShortIdFromUri(uri: Uri?): String? {
+        if (uri == null) return null
+        val queryId = uri.getQueryParameter("short")
+        if (!queryId.isNullOrBlank()) return queryId.trim()
+
+        val segments = uri.pathSegments.orEmpty()
+        return when {
+            uri.scheme.equals(APP_SCHEME, ignoreCase = true) && uri.host.equals("short", ignoreCase = true) -> {
+                segments.firstOrNull()?.takeIf { it.isNotBlank() }
+            }
+            segments.size >= 2 && segments[0].equals("short", ignoreCase = true) -> {
                 segments[1].takeIf { it.isNotBlank() }
             }
             else -> null

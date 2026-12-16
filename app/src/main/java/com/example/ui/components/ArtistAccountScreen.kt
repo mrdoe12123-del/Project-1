@@ -151,7 +151,8 @@ fun ArtistAccountScreen(
     onDeleteTrack: (Track) -> Unit,
     onViewTrack: (Track) -> Unit,
     onShareTrack: (Track) -> Unit = {},
-    onUploadToArtist: (ArtistProfile) -> Unit = {}
+    onUploadToArtist: (ArtistProfile) -> Unit = {},
+    onWhatsAppNotify: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var sectionTab by remember(initialSection) { mutableStateOf(initialSection) }
@@ -1047,14 +1048,14 @@ fun ArtistAccountScreen(
                         ) {
                             Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = VibrantGold)
                             Text(
-                                text = "Offline Storage",
+                                text = "Unlimited App Storage",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
                             )
                         }
                         Text(
-                            text = "$downloadedCount songs downloaded • ${AudioFileHelper.formatFileSize(offlineCacheBytes)} cached",
+                            text = "$downloadedCount songs saved • ${AudioFileHelper.formatFileSize(offlineCacheBytes)} cached (Unlimited)",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1087,6 +1088,13 @@ fun ArtistAccountScreen(
                         }
                     }
                 }
+            }
+
+            // 5. Contact Us on WhatsApp
+            item {
+                WhatsAppContactCard(
+                    onNotify = onWhatsAppNotify
+                )
             }
         }
     }

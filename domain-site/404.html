@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Southeastern Blog — southeasternblog.com</title>
+  <meta name="description" content="Stream exclusive drops, download tracks, watch 1-minute Shorts, and connect with Southeastern Blog by God's plan." />
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #07120c;
+      color: #f3f7f4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 24px;
+      text-align: center;
+    }
+    .card {
+      max-width: 480px;
+      width: 100%;
+      background: #102419;
+      border: 1px solid rgba(244, 196, 48, 0.35);
+      border-radius: 22px;
+      padding: 28px 22px;
+    }
+    a {
+      display: inline-block;
+      margin-top: 16px;
+      padding: 13px 20px;
+      border-radius: 12px;
+      background: #f4c430;
+      color: #0b2416;
+      font-weight: 800;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h2>Southeastern Blog</h2>
+    <p id="status-text">Opening https://southeasternblog.com in the Southeastern Blog app…</p>
+    <a id="open-app-btn" href="southeasternblog://song">Open Southeastern Blog App</a>
+  </main>
+  <script>
+    (function () {
+      var parts = (window.location.pathname || "").split("/").filter(Boolean);
+      var params = new URLSearchParams(window.location.search);
+      var songId = params.get("song") || params.get("track") || (parts[0] === "song" ? parts[1] : null);
+      var shortId = params.get("short") || (parts[0] === "short" ? parts[1] : null);
+      var target = null;
+      if (shortId) {
+        target = "southeasternblog://short/" + encodeURIComponent(shortId);
+      } else if (songId) {
+        target = "southeasternblog://song/" + encodeURIComponent(songId);
+      }
+      if (target) {
+        document.getElementById("open-app-btn").href = target;
+        window.location.replace(target);
+      }
+    })();
+  </script>
+</body>
+</html>

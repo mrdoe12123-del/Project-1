@@ -139,25 +139,14 @@ fun AuthScreen(
                 modifier = Modifier.widthIn(max = 520.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
+                Image(
+                    painter = painterResource(id = R.drawable.ic_southeastern_logo),
+                    contentDescription = "Southeastern Blog Logo",
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(76.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(ForestGreen, DeepForest)
-                            )
-                        )
-                        .border(2.dp, VibrantGold, RoundedCornerShape(22.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "SB",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = VibrantGold
-                    )
-                }
+                        .size(92.dp)
+                        .clip(CircleShape)
+                )
 
                 Spacer(modifier = Modifier.height(20.dp))
 
@@ -176,7 +165,7 @@ fun AuthScreen(
                     border = androidx.compose.foundation.BorderStroke(1.dp, VibrantGold.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = "Owned by God's plan",
+                        text = "Owned by God's plan • southeasternblog.com",
                         style = MaterialTheme.typography.labelLarge,
                         color = VibrantGold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)

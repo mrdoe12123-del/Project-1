@@ -335,6 +335,14 @@ class MusicPlayerController(
         }
     }
 
+    fun pause() {
+        withController { controller ->
+            if (controller.isPlaying) {
+                controller.pause()
+            }
+        }
+    }
+
     fun seekTo(positionMs: Long) {
         withController { controller ->
             val maxDur = _state.value.durationMs.coerceAtLeast(0L)

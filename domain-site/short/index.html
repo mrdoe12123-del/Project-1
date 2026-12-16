@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open Short Video — Southeastern Blog</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #07120c;
+      color: #f3f7f4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 24px;
+      text-align: center;
+    }
+    .box {
+      max-width: 440px;
+      background: #102419;
+      border: 1px solid rgba(244, 196, 48, 0.35);
+      border-radius: 20px;
+      padding: 28px 22px;
+    }
+    a {
+      display: inline-block;
+      margin-top: 16px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      background: #f4c430;
+      color: #0b2416;
+      font-weight: 800;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Southeastern Blog Shorts</h2>
+    <p>Opening this short video in the Southeastern Blog app…</p>
+    <a id="deep-link" href="southeasternblog://short">Open in App</a>
+  </div>
+  <script>
+    (function () {
+      var parts = (window.location.pathname || "").split("/").filter(Boolean);
+      var params = new URLSearchParams(window.location.search);
+      var shortId = params.get("short") || (parts[0] === "short" ? parts[1] : "");
+      if (shortId) {
+        var target = "southeasternblog://short/" + encodeURIComponent(shortId);
+        document.getElementById("deep-link").href = target;
+        window.location.replace(target);
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -19,7 +19,7 @@ fun TrackCoverImage(
     val trimmed = coverUrl?.trim().orEmpty()
     if (trimmed.isEmpty()) {
         Image(
-            painter = painterResource(R.drawable.img_cover_default_1797009299813),
+            painter = painterResource(R.drawable.ic_southeastern_logo),
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = modifier
@@ -41,14 +41,14 @@ fun TrackCoverImage(
             AsyncImage(
                 model = imageBytes,
                 contentDescription = contentDescription,
-                placeholder = painterResource(R.drawable.img_cover_default_1797009299813),
-                error = painterResource(R.drawable.img_cover_default_1797009299813),
+                placeholder = painterResource(R.drawable.ic_southeastern_logo),
+                error = painterResource(R.drawable.ic_southeastern_logo),
                 contentScale = ContentScale.Crop,
                 modifier = modifier
             )
         } else {
             Image(
-                painter = painterResource(R.drawable.img_cover_default_1797009299813),
+                painter = painterResource(R.drawable.ic_southeastern_logo),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = modifier
@@ -58,8 +58,8 @@ fun TrackCoverImage(
         AsyncImage(
             model = trimmed,
             contentDescription = contentDescription,
-            placeholder = painterResource(R.drawable.img_cover_default_1797009299813),
-            error = painterResource(R.drawable.img_cover_default_1797009299813),
+            placeholder = painterResource(R.drawable.ic_southeastern_logo),
+            error = painterResource(R.drawable.ic_southeastern_logo),
             contentScale = ContentScale.Crop,
             modifier = modifier
         )

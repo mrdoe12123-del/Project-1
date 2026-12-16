@@ -10,6 +10,8 @@ import com.example.audio.PlayerState
 import com.example.audio.RepeatMode
 import com.example.data.ArtistProfile
 import com.example.data.MusicRepository
+import com.example.data.ShortComment
+import com.example.data.ShortVideo
 import com.example.data.Track
 import com.example.data.TrackComment
 import com.example.data.UiState
@@ -35,6 +37,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 enum class AppTab {
     DISCOVER,
+    SHORTS,
     SEARCH,
     LIBRARY,
     ACCOUNT
@@ -132,6 +135,32 @@ class MainViewModel(
     private val _pendingDeepLinkTrackId = MutableStateFlow<String?>(null)
     val pendingDeepLinkTrackId: StateFlow<String?> = _pendingDeepLinkTrackId.asStateFlow()
 
+    private val _pendingDeepLinkShortId = MutableStateFlow<String?>(null)
+    val pendingDeepLinkShortId: StateFlow<String?> = _pendingDeepLinkShortId.asStateFlow()
+
+    private val _selectedShortForComments = MutableStateFlow<ShortVideo?>(null)
+    val selectedShortForComments: StateFlow<ShortVideo?> = _selectedShortForComments.asStateFlow()
+
+    private val _shortUploadState = MutableStateFlow(UploadProgressState())
+    val shortUploadState: StateFlow<UploadProgressState> = _shortUploadState.asStateFlow()
+
+    private val _targetArtistForShortUpload = MutableStateFlow<ArtistProfile?>(null)
+    val targetArtistForShortUpload: StateFlow<ArtistProfile?> = _targetArtistForShortUpload.asStateFlow()
+
+    private val _prefilledSoundForShortUpload = MutableStateFlow<String?>(null)
+    val prefilledSoundForShortUpload: StateFlow<String?> = _prefilledSoundForShortUpload.asStateFlow()
+
+    private val _activeSoundContext = MutableStateFlow<com.example.data.ShortSoundContext?>(null)
+    val activeSoundContext: StateFlow<com.example.data.ShortSoundContext?> = _activeSoundContext.asStateFlow()
+
+    private val _isCameraRecorderOpen = MutableStateFlow(false)
+    val isCameraRecorderOpen: StateFlow<Boolean> = _isCameraRecorderOpen.asStateFlow()
+
+    private val _recordedCameraVideoUri = MutableStateFlow<Uri?>(null)
+    val recordedCameraVideoUri: StateFlow<Uri?> = _recordedCameraVideoUri.asStateFlow()
+
+    private val _viewedShortIdsInSession = MutableStateFlow<Set<String>>(emptySet())
+
     private val _pendingDownloadTrack = MutableStateFlow<Track?>(null)
     val pendingDownloadTrack: StateFlow<Track?> = _pendingDownloadTrack.asStateFlow()
 
@@ -149,6 +178,12 @@ class MainViewModel(
 
     private val _downloadSavedPaths = MutableStateFlow<Map<String, String>>(emptyMap())
     val downloadSavedPaths: StateFlow<Map<String, String>> = _downloadSavedPaths.asStateFlow()
+
+    private val _downloadingShortIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadingShortIds: StateFlow<Set<String>> = _downloadingShortIds.asStateFlow()
+
+    private val _downloadedShortIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadedShortIds: StateFlow<Set<String>> = _downloadedShortIds.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -421,17 +456,70 @@ class MainViewModel(
             initialValue = UiState.Success(emptyList())
         )
 
+    val shortVideosState: StateFlow<UiState<List<ShortVideo>>> = repository.observeShortVideos()
+        .asUiStateFlow("observeShortVideos", "Failed to load short videos")
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val shortLikedIds: StateFlow<Set<String>> = repository.observeShortLikedIds(currentUserId)
+        .catch { error ->
+            val firestoreError = unwrapFirestoreError(error)
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing short likes", firestoreError ?: error)
+            emit(emptySet())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptySet()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val shortCommentsState: StateFlow<UiState<List<ShortComment>>> = _selectedShortForComments
+        .flatMapLatest { shortVideo ->
+            if (shortVideo == null) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                repository.observeShortComments(shortVideo.id)
+                    .asUiStateFlow("observeShortComments", "Failed to load short comments")
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Success(emptyList())
+        )
+
     fun refreshOfflineCache(context: Context) {
-        val allTracks = (tracksState.value as? UiState.Success)?.data ?: return
-        val validIds = allTracks.map { it.id }.toSet()
-        val recorded = com.example.audio.AudioFileHelper.getRecordedDownloads(context)
-            .filterKeys { validIds.contains(it) }
-        _downloadSavedPaths.value = recorded
-        _downloadedTrackIds.value = recorded.keys
+        val allTracks = (tracksState.value as? UiState.Success)?.data
+        if (allTracks != null) {
+            val validIds = allTracks.map { it.id }.toSet()
+            val recorded = com.example.audio.AudioFileHelper.getRecordedDownloads(context)
+                .filterKeys { validIds.contains(it) }
+            _downloadSavedPaths.value = recorded
+            _downloadedTrackIds.value = recorded.keys
+        }
+        refreshShortDownloadsCache(context)
         _offlineCacheBytes.value = com.example.audio.AudioFileHelper.getTotalOfflineCacheSizeBytes(context)
     }
 
+    fun refreshShortDownloadsCache(context: Context) {
+        val recordedShorts = com.example.audio.AudioFileHelper.getRecordedShortDownloads(context)
+        val validShortIds = (shortVideosState.value as? UiState.Success)?.data?.map { it.id }?.toSet()
+        _downloadedShortIds.value = if (validShortIds != null) {
+            recordedShorts.keys.filter { validShortIds.contains(it) }.toSet()
+        } else {
+            recordedShorts.keys
+        }
+    }
+
     fun setActiveTab(tab: AppTab) {
+        if (tab == AppTab.SHORTS && playerState.value.isPlaying) {
+            playerController.pause()
+        }
         _activeTab.value = tab
     }
 
@@ -473,10 +561,26 @@ class MainViewModel(
         _snackbarMessage.value = "Copied song link for \"${track.title}\""
     }
 
+    fun showMessage(message: String) {
+        _snackbarShowViewDownloads.value = false
+        _snackbarMessage.value = message
+    }
+
     fun queueDeepLinkTrackId(trackId: String) {
         if (trackId.isNotBlank()) {
             _pendingDeepLinkTrackId.value = trackId
         }
+    }
+
+    fun queueDeepLinkShortId(shortId: String) {
+        if (shortId.isNotBlank()) {
+            _pendingDeepLinkShortId.value = shortId
+            setActiveTab(AppTab.SHORTS)
+        }
+    }
+
+    fun clearPendingDeepLinkShortId() {
+        _pendingDeepLinkShortId.value = null
     }
 
     fun consumeDeepLinkIfReady(context: Context, tracks: List<Track>) {
@@ -707,6 +811,7 @@ class MainViewModel(
         com.example.audio.AudioFileHelper.clearAllOfflineCache(context)
         _downloadedTrackIds.value = emptySet()
         _downloadSavedPaths.value = emptyMap()
+        _downloadedShortIds.value = emptySet()
         _offlineCacheBytes.value = 0L
         _snackbarShowViewDownloads.value = false
         _snackbarMessage.value = "Cleared offline audio cache"
@@ -931,6 +1036,194 @@ class MainViewModel(
                 }
                 .onFailure { err ->
                     _snackbarMessage.value = err.localizedMessage ?: "Failed to delete track"
+                }
+        }
+    }
+
+    fun openShortComments(shortVideo: ShortVideo) {
+        _selectedShortForComments.value = shortVideo
+    }
+
+    fun closeShortComments() {
+        _selectedShortForComments.value = null
+    }
+
+    fun postShortComment(authorName: String, text: String, onDone: () -> Unit) {
+        val shortVideo = _selectedShortForComments.value ?: return
+        viewModelScope.launch {
+            repository.postShortComment(shortVideo.id, authorName, text)
+                .onSuccess { onDone() }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Unable to post comment"
+                }
+        }
+    }
+
+    fun deleteShortComment(commentId: String) {
+        val shortVideo = _selectedShortForComments.value ?: return
+        viewModelScope.launch {
+            repository.deleteShortComment(shortVideo.id, commentId)
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Unable to delete comment"
+                }
+        }
+    }
+
+    fun toggleShortLike(shortVideo: ShortVideo) {
+        val currentlyLiked = shortLikedIds.value.contains(shortVideo.id)
+        viewModelScope.launch {
+            repository.toggleShortLike(shortVideo.id, currentlyLiked)
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Unable to update like"
+                }
+        }
+    }
+
+    fun recordShortView(shortVideo: ShortVideo) {
+        if (shortVideo.id.isBlank()) return
+        if (_viewedShortIdsInSession.value.contains(shortVideo.id)) return
+        _viewedShortIdsInSession.update { it + shortVideo.id }
+        viewModelScope.launch {
+            repository.incrementShortViewCount(shortVideo.id)
+        }
+    }
+
+    suspend fun resolvePlayableVideoSource(context: Context, shortVideo: ShortVideo): Result<String> =
+        repository.resolvePlayableVideoSource(context, shortVideo)
+
+    fun downloadShortVideo(context: Context, shortVideo: ShortVideo) {
+        if (shortVideo.id.isBlank()) return
+        if (_downloadingShortIds.value.contains(shortVideo.id)) return
+        _downloadingShortIds.update { it + shortVideo.id }
+        viewModelScope.launch {
+            repository.downloadShortVideoToDevice(context, shortVideo)
+                .onSuccess { location ->
+                    _downloadedShortIds.update { it + shortVideo.id }
+                    _offlineCacheBytes.value =
+                        com.example.audio.AudioFileHelper.getTotalOfflineCacheSizeBytes(context)
+                    _snackbarShowViewDownloads.value = false
+                    _snackbarMessage.value = "Short video saved • $location"
+                }
+                .onFailure { err ->
+                    _snackbarShowViewDownloads.value = false
+                    _snackbarMessage.value = err.localizedMessage ?: "Failed to save short video"
+                }
+            _downloadingShortIds.update { it - shortVideo.id }
+        }
+    }
+
+    fun openCameraWithSound(soundContext: com.example.data.ShortSoundContext? = null) {
+        playerController.pause()
+        _activeSoundContext.value = soundContext
+        _isCameraRecorderOpen.value = true
+    }
+
+    fun closeCameraRecorder() {
+        _isCameraRecorderOpen.value = false
+    }
+
+    fun onCameraVideoCaptured(
+        videoUri: Uri,
+        soundContext: com.example.data.ShortSoundContext?
+    ) {
+        _isCameraRecorderOpen.value = false
+        _recordedCameraVideoUri.value = videoUri
+        _activeSoundContext.value = soundContext
+        _prefilledSoundForShortUpload.value = soundContext?.soundTitle?.trim()?.takeIf { it.isNotEmpty() }
+        _shortUploadState.value = UploadProgressState(isVisible = true)
+    }
+
+    fun openShortUploadFlow(
+        targetArtist: ArtistProfile? = null,
+        initialSoundTitle: String? = null,
+        soundContext: com.example.data.ShortSoundContext? = null
+    ) {
+        _targetArtistForShortUpload.value = targetArtist
+        _activeSoundContext.value = soundContext
+        _recordedCameraVideoUri.value = null
+        _prefilledSoundForShortUpload.value = (soundContext?.soundTitle ?: initialSoundTitle)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        _shortUploadState.value = UploadProgressState(isVisible = true)
+    }
+
+    fun closeShortUploadModal() {
+        if (_shortUploadState.value.isUploading) return
+        _shortUploadState.value = UploadProgressState(isVisible = false)
+        _targetArtistForShortUpload.value = null
+        _prefilledSoundForShortUpload.value = null
+        _activeSoundContext.value = null
+        _recordedCameraVideoUri.value = null
+    }
+
+    fun publishShortVideo(
+        context: Context,
+        caption: String,
+        creatorName: String,
+        soundTitle: String?,
+        genre: String,
+        videoUri: Uri?,
+        videoStreamUrl: String?,
+        targetArtistUserId: String? = null,
+        originalShortId: String? = _activeSoundContext.value?.originalShortId,
+        soundCreatorName: String? = _activeSoundContext.value?.soundCreatorName,
+        soundCreatorUserId: String? = _activeSoundContext.value?.soundCreatorUserId
+    ) {
+        if (_shortUploadState.value.isUploading) return
+        _shortUploadState.update {
+            it.copy(
+                isUploading = true,
+                progress = 0.05f,
+                statusText = "Starting video upload...",
+                errorText = null
+            )
+        }
+        viewModelScope.launch {
+            repository.publishShortVideo(
+                context = context,
+                caption = caption,
+                creatorName = creatorName,
+                soundTitle = soundTitle,
+                originalShortId = originalShortId,
+                soundCreatorName = soundCreatorName,
+                soundCreatorUserId = soundCreatorUserId,
+                genre = genre,
+                videoUri = videoUri,
+                videoStreamUrl = videoStreamUrl,
+                targetArtistUserId = targetArtistUserId,
+                onProgress = { pct, status ->
+                    _shortUploadState.update {
+                        it.copy(progress = pct, statusText = status)
+                    }
+                }
+            ).onSuccess {
+                _shortUploadState.value = UploadProgressState(isVisible = false)
+                _targetArtistForShortUpload.value = null
+                _prefilledSoundForShortUpload.value = null
+                _activeSoundContext.value = null
+                _recordedCameraVideoUri.value = null
+                _snackbarShowViewDownloads.value = false
+                _snackbarMessage.value = "Short video published to Shorts!"
+            }.onFailure { err ->
+                _shortUploadState.update {
+                    it.copy(
+                        isUploading = false,
+                        errorText = err.localizedMessage ?: "Failed to publish short video"
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteShortVideo(shortVideo: ShortVideo) {
+        viewModelScope.launch {
+            repository.deleteShortVideo(shortVideo.id)
+                .onSuccess {
+                    _snackbarShowViewDownloads.value = false
+                    _snackbarMessage.value = "Deleted short video"
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "Failed to delete short video"
                 }
         }
     }

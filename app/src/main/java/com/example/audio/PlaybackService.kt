@@ -29,7 +29,7 @@ class PlaybackService : MediaSessionService() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(25_000)
-            .setUserAgent("SoutheasternBlog/1.0")
+            .setUserAgent("SoutheasternBlog/1.0 (https://southeasternblog.com)")
 
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
 

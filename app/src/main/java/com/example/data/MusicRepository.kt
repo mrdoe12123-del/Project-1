@@ -14,6 +14,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -21,7 +23,6 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -33,10 +34,26 @@ class MusicRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        createConfiguredFirestore(context)
     )
+
+    companion object {
+        private fun createConfiguredFirestore(context: Context): FirebaseFirestore {
+            val firestore = FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+            runCatching {
+                firestore.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                            .build()
+                    )
+                    .build()
+            }
+            return firestore
+        }
+    }
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
@@ -712,9 +729,9 @@ class MusicRepository(
             path = trackRef.path
 
             if (audioUri != null) {
-                onProgress(0.25f, "Encoding audio file...")
-                val audioPayload = AudioFileHelper.readAndChunkAudio(context, audioUri).getOrThrow()
-                val chunkCount = audioPayload.chunksBase64.size
+                onProgress(0.25f, "Inspecting audio file...")
+                val audioPrep = AudioFileHelper.prepareAudioForStreamingUpload(context, audioUri).getOrThrow()
+                val chunkCount = audioPrep.chunkCount
 
                 val trackMap = mutableMapOf<String, Any?>(
                     "title" to cleanTitle,
@@ -724,7 +741,7 @@ class MusicRepository(
                     "coverUrl" to encodedCover,
                     "sourceType" to "chunks",
                     "chunkCount" to chunkCount.toLong(),
-                    "durationLabel" to audioPayload.durationLabel,
+                    "durationLabel" to audioPrep.durationLabel,
                     "visibility" to "published",
                     "uploadedBy" to uid,
                     "artistUserId" to cleanTargetArtistId,
@@ -736,10 +753,10 @@ class MusicRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
 
-                onProgress(0.4f, "Publishing track metadata...")
+                onProgress(0.35f, "Publishing track metadata...")
                 trackRef.set(trackMap).await()
 
-                audioPayload.chunksBase64.forEachIndexed { idx, chunkBase64 ->
+                AudioFileHelper.streamUriChunks(context, audioUri) { idx, chunkBase64 ->
                     val chunkRef = trackRef.collection("audioChunks").document("chunk_$idx")
                     chunkRef.set(
                         mapOf(
@@ -750,9 +767,9 @@ class MusicRepository(
                             "createdAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
-                    val pct = 0.4f + (0.6f * (idx + 1).toFloat() / chunkCount.toFloat())
-                    onProgress(pct, "Uploading audio segment ${idx + 1}/$chunkCount...")
-                }
+                    val pct = 0.35f + (0.65f * (idx + 1).toFloat() / chunkCount.coerceAtLeast(1).toFloat())
+                    onProgress(pct.coerceIn(0.35f, 0.99f), "Uploading audio segment ${idx + 1}/$chunkCount...")
+                }.getOrThrow()
             } else {
                 require(!cleanUrl.isNullOrBlank() && (cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://"))) {
                     "Please pick an audio file or enter a valid HTTPS audio URL."
@@ -832,8 +849,7 @@ class MusicRepository(
                 return Result.success(url)
             }
 
-            val bytes = fetchTrackAudioBytes(track).getOrThrow()
-            val written = AudioFileHelper.writeBytesToCacheFile(context, track.id, bytes)
+            val written = cacheTrackAudioChunksToFile(context, track).getOrThrow()
             Result.success(written.absolutePath)
         } catch (e: CancellationException) {
             throw e
@@ -847,22 +863,27 @@ class MusicRepository(
         val path = "tracks/${track.id}"
         return try {
             requireUserId()
-            val bytes = if (track.sourceType == "url") {
+            val cachedFile = File(context.applicationContext.cacheDir, "tracks/${track.id}.audio")
+            val sourceFile = if (cachedFile.exists() && cachedFile.length() > 0L) {
+                cachedFile
+            } else if (track.sourceType == "url") {
                 val url = track.audioUrl?.trim()?.takeIf { it.isNotBlank() }
                     ?: error("Track audio URL is missing")
-                AudioFileHelper.downloadUrlBytes(url).getOrThrow()
+                AudioFileHelper.downloadUrlToCacheFile(
+                    context = context,
+                    url = url,
+                    subdir = "tracks",
+                    fileName = "${track.id}.audio"
+                ).getOrThrow()
             } else {
-                fetchTrackAudioBytes(track).getOrThrow()
+                cacheTrackAudioChunksToFile(context, track).getOrThrow()
             }
 
-            // Also cache locally for instant offline playback inside app
-            AudioFileHelper.writeBytesToCacheFile(context, track.id, bytes)
-
-            val savedLocation = AudioFileHelper.saveAudioToDownloads(
+            val savedLocation = AudioFileHelper.saveAudioFileToDownloads(
                 context = context,
                 title = track.title,
                 artist = track.artist,
-                bytes = bytes
+                sourceFile = sourceFile
             ).getOrThrow()
 
             AudioFileHelper.recordDownloadedTrack(context, track.id, savedLocation)
@@ -886,7 +907,7 @@ class MusicRepository(
         }
     }
 
-    private suspend fun fetchTrackAudioBytes(track: Track): Result<ByteArray> = try {
+    private suspend fun cacheTrackAudioChunksToFile(context: Context, track: Track): Result<File> = try {
         val snapshot = db.collection("tracks").document(track.id)
             .collection("audioChunks")
             .whereEqualTo("visibility", "published")
@@ -899,13 +920,471 @@ class MusicRepository(
         ).sortedBy { it.chunkIndex }
 
         require(chunks.isNotEmpty()) { "Audio chunks not found for this track" }
-        val buffer = ByteArrayOutputStream()
-        chunks.forEach { chunk ->
-            buffer.write(Base64.decode(chunk.dataBase64.trim(), Base64.DEFAULT))
+        val written = AudioFileHelper.writeChunksToCacheFile(
+            context = context,
+            subdir = "tracks",
+            fileName = "${track.id}.audio"
+        ) { writeBytes ->
+            chunks.forEach { chunk ->
+                val decoded = Base64.decode(chunk.dataBase64.trim(), Base64.DEFAULT)
+                if (decoded.isNotEmpty()) {
+                    writeBytes(decoded)
+                }
+            }
         }
-        val bytes = buffer.toByteArray()
-        require(bytes.isNotEmpty()) { "Decoded audio data is empty" }
-        Result.success(bytes)
+        require(written.length() > 0L) { "Decoded audio data is empty" }
+        Result.success(written)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    fun observeShortVideos(): Flow<List<ShortVideo>> = flow {
+        val uid = requireUserId()
+        val path = "shortVideos"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("visibility", "published")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(ShortVideo::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeShortLikedIds(userId: String): Flow<Set<String>> = flow {
+        val path = "users/$userId/shortLikes"
+        emitAll(
+            db.collection("users").document(userId).collection("shortLikes")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.documents.map { it.id }.toSet()
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeShortComments(shortId: String): Flow<List<ShortComment>> = flow {
+        val uid = requireUserId()
+        val path = "shortVideos/$shortId/comments"
+        emitAll(
+            db.collection("shortVideos").document(shortId)
+                .collection("comments")
+                .whereEqualTo("visibility", "published")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(ShortComment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun toggleShortLike(shortId: String, currentlyLiked: Boolean): Result<Unit> {
+        var path = "users/unknown/shortLikes/$shortId"
+        return try {
+            val uid = requireUserId()
+            require(shortId.isNotBlank()) { "Short video ID must not be blank" }
+            val likeRef = db.collection("users").document(uid).collection("shortLikes").document(shortId)
+            val shortRef = db.collection("shortVideos").document(shortId)
+            path = likeRef.path
+
+            val batch = db.batch()
+            if (currentlyLiked) {
+                batch.delete(likeRef)
+                batch.update(
+                    shortRef,
+                    mapOf(
+                        "likesCount" to FieldValue.increment(-1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.set(
+                    likeRef,
+                    mapOf(
+                        "shortId" to shortId,
+                        "likedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    shortRef,
+                    mapOf(
+                        "likesCount" to FieldValue.increment(1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun incrementShortViewCount(shortId: String): Result<Unit> {
+        val path = "shortVideos/$shortId"
+        return try {
+            requireUserId()
+            require(shortId.isNotBlank()) { "Short video ID must not be blank" }
+            db.collection("shortVideos").document(shortId)
+                .update(
+                    mapOf(
+                        "viewsCount" to FieldValue.increment(1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun postShortComment(shortId: String, authorName: String, text: String): Result<Unit> {
+        var path = "shortVideos/$shortId/comments"
+        return try {
+            val uid = requireUserId()
+            val cleanText = text.trim()
+            require(cleanText.isNotEmpty() && cleanText.length <= 500) {
+                "Comment must be between 1 and 500 characters."
+            }
+            val cleanAuthor = authorName.trim().ifBlank { "Listener" }.take(60)
+            val shortRef = db.collection("shortVideos").document(shortId)
+            val commentRef = shortRef.collection("comments").document()
+            path = commentRef.path
+
+            val batch = db.batch()
+            batch.set(
+                commentRef,
+                mapOf(
+                    "shortId" to shortId,
+                    "userId" to uid,
+                    "authorName" to cleanAuthor,
+                    "text" to cleanText,
+                    "visibility" to "published",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                shortRef,
+                mapOf(
+                    "commentsCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteShortComment(shortId: String, commentId: String): Result<Unit> {
+        val path = "shortVideos/$shortId/comments/$commentId"
+        return try {
+            requireUserId()
+            db.collection("shortVideos").document(shortId)
+                .collection("comments").document(commentId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishShortVideo(
+        context: Context,
+        caption: String,
+        creatorName: String,
+        soundTitle: String?,
+        originalShortId: String? = null,
+        soundCreatorName: String? = null,
+        soundCreatorUserId: String? = null,
+        genre: String,
+        videoUri: Uri?,
+        videoStreamUrl: String?,
+        targetArtistUserId: String? = null,
+        onProgress: (Float, String) -> Unit
+    ): Result<Unit> {
+        var path = "shortVideos"
+        return try {
+            val uid = requireUserId()
+            val cleanCaption = caption.trim()
+            val cleanCreator = creatorName.trim()
+            val cleanGenre = genre.trim().ifBlank { "Afrobeats" }.take(40)
+            val cleanSound = soundTitle?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
+            val cleanOriginalShortId = originalShortId?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 }
+            val cleanSoundCreatorName = soundCreatorName?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
+            val cleanSoundCreatorUserId = soundCreatorUserId?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 }
+            val cleanTargetArtistId = targetArtistUserId?.trim()?.takeIf { it.isNotEmpty() && it.length <= 128 } ?: uid
+            require(cleanCaption.isNotEmpty() && cleanCaption.length <= 300) {
+                "Caption must be between 1 and 300 characters."
+            }
+            require(cleanCreator.isNotEmpty() && cleanCreator.length <= 100) {
+                "Creator name must be between 1 and 100 characters."
+            }
+
+            val cleanUrl = videoStreamUrl?.trim()?.takeIf { it.isNotEmpty() }
+            val shortRef = db.collection("shortVideos").document()
+            path = shortRef.path
+
+            if (videoUri != null) {
+                onProgress(0.12f, "Checking 1-minute duration limit...")
+                val videoPrep = AudioFileHelper.prepareShortVideoForStreamingUpload(context, videoUri).getOrThrow()
+                val chunkCount = videoPrep.chunkCount
+
+                onProgress(0.24f, "Preparing video thumbnail...")
+                val thumbnailDataUri = AudioFileHelper.extractVideoThumbnailDataUri(context, videoUri)
+
+                val shortMap = mutableMapOf<String, Any?>(
+                    "caption" to cleanCaption,
+                    "creatorName" to cleanCreator,
+                    "soundTitle" to (cleanSound ?: "Original Sound - $cleanCreator".take(120)),
+                    "originalShortId" to cleanOriginalShortId,
+                    "soundCreatorName" to cleanSoundCreatorName,
+                    "soundCreatorUserId" to cleanSoundCreatorUserId,
+                    "genre" to cleanGenre,
+                    "thumbnailUrl" to thumbnailDataUri,
+                    "sourceType" to "chunks",
+                    "chunkCount" to chunkCount.toLong(),
+                    "durationLabel" to (videoPrep.durationLabel ?: "01:00"),
+                    "visibility" to "published",
+                    "uploadedBy" to uid,
+                    "artistUserId" to cleanTargetArtistId,
+                    "viewsCount" to 0L,
+                    "likesCount" to 0L,
+                    "commentsCount" to 0L,
+                    "downloadsCount" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+
+                onProgress(0.35f, "Publishing short video metadata...")
+                shortRef.set(shortMap).await()
+
+                AudioFileHelper.streamUriChunks(context, videoUri) { idx, chunkBase64 ->
+                    val chunkRef = shortRef.collection("videoChunks").document("chunk_$idx")
+                    chunkRef.set(
+                        mapOf(
+                            "chunkIndex" to idx.toLong(),
+                            "dataBase64" to chunkBase64,
+                            "uploadedBy" to uid,
+                            "visibility" to "published",
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    val pct = 0.35f + (0.65f * (idx + 1).toFloat() / chunkCount.coerceAtLeast(1).toFloat())
+                    onProgress(pct.coerceIn(0.35f, 0.99f), "Uploading video segment ${idx + 1}/$chunkCount...")
+                }.getOrThrow()
+            } else {
+                require(!cleanUrl.isNullOrBlank() && (cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://"))) {
+                    "Please pick a short video or enter a valid HTTPS video URL."
+                }
+                require(cleanUrl.length in 8..2000) { "Video URL length is invalid." }
+
+                val shortMap = mutableMapOf<String, Any?>(
+                    "caption" to cleanCaption,
+                    "creatorName" to cleanCreator,
+                    "soundTitle" to (cleanSound ?: "Original Sound - $cleanCreator".take(120)),
+                    "originalShortId" to cleanOriginalShortId,
+                    "soundCreatorName" to cleanSoundCreatorName,
+                    "soundCreatorUserId" to cleanSoundCreatorUserId,
+                    "genre" to cleanGenre,
+                    "videoUrl" to cleanUrl,
+                    "sourceType" to "url",
+                    "chunkCount" to 0L,
+                    "visibility" to "published",
+                    "uploadedBy" to uid,
+                    "artistUserId" to cleanTargetArtistId,
+                    "viewsCount" to 0L,
+                    "likesCount" to 0L,
+                    "commentsCount" to 0L,
+                    "downloadsCount" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+
+                onProgress(0.65f, "Publishing short video...")
+                shortRef.set(shortMap).await()
+            }
+
+            onProgress(1f, "Short video published!")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteShortVideo(shortId: String): Result<Unit> {
+        val path = "shortVideos/$shortId"
+        return try {
+            requireUserId()
+            val shortRef = db.collection("shortVideos").document(shortId)
+            val chunks = shortRef.collection("videoChunks")
+                .whereEqualTo("visibility", "published")
+                .get()
+                .await()
+            chunks.documents.forEach { it.reference.delete().await() }
+            shortRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolvePlayableVideoSource(context: Context, shortVideo: ShortVideo): Result<String> {
+        return try {
+            requireUserId()
+            val cachedFile = File(context.applicationContext.cacheDir, "shorts/${shortVideo.id}.mp4")
+            if (cachedFile.exists() && cachedFile.length() > 0L) {
+                return Result.success(Uri.fromFile(cachedFile).toString())
+            }
+
+            if (shortVideo.sourceType == "url") {
+                val url = shortVideo.videoUrl?.trim()?.takeIf { it.isNotBlank() }
+                    ?: error("Short video URL is unavailable")
+                return Result.success(url)
+            }
+
+            val written = cacheShortVideoChunksToFile(context, shortVideo).getOrThrow()
+            Result.success(Uri.fromFile(written).toString())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "shortVideos/${shortVideo.id}/videoChunks")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun downloadShortVideoToDevice(context: Context, shortVideo: ShortVideo): Result<String> {
+        val path = "shortVideos/${shortVideo.id}"
+        return try {
+            requireUserId()
+            require(shortVideo.id.isNotBlank()) { "Short video ID must not be blank" }
+            val cachedFile = File(context.applicationContext.cacheDir, "shorts/${shortVideo.id}.mp4")
+            val sourceFile = if (cachedFile.exists() && cachedFile.length() > 0L) {
+                cachedFile
+            } else if (shortVideo.sourceType == "url") {
+                val url = shortVideo.videoUrl?.trim()?.takeIf { it.isNotBlank() }
+                    ?: error("Short video URL is unavailable")
+                AudioFileHelper.downloadUrlToCacheFile(
+                    context = context,
+                    url = url,
+                    subdir = "shorts",
+                    fileName = "${shortVideo.id}.mp4"
+                ).getOrThrow()
+            } else {
+                cacheShortVideoChunksToFile(context, shortVideo).getOrThrow()
+            }
+
+            val savedLocation = AudioFileHelper.saveShortVideoToDevice(
+                context = context,
+                creatorName = shortVideo.creatorName,
+                caption = shortVideo.caption,
+                shortId = shortVideo.id,
+                sourceFile = sourceFile
+            ).getOrThrow()
+
+            AudioFileHelper.recordDownloadedShort(context, shortVideo.id, savedLocation)
+
+            db.collection("shortVideos").document(shortVideo.id)
+                .update(
+                    mapOf(
+                        "downloadsCount" to FieldValue.increment(1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+
+            Result.success(savedLocation)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun cacheShortVideoChunksToFile(context: Context, shortVideo: ShortVideo): Result<File> = try {
+        val snapshot = db.collection("shortVideos").document(shortVideo.id)
+            .collection("videoChunks")
+            .whereEqualTo("visibility", "published")
+            .get()
+            .await()
+
+        val chunks = snapshot.toObjects(
+            VideoChunk::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        ).sortedBy { it.chunkIndex }
+
+        require(chunks.isNotEmpty()) { "Video segments not found for this short" }
+        val written = AudioFileHelper.writeChunksToCacheFile(
+            context = context,
+            subdir = "shorts",
+            fileName = "${shortVideo.id}.mp4"
+        ) { writeBytes ->
+            chunks.forEach { chunk ->
+                val decoded = Base64.decode(chunk.dataBase64.trim(), Base64.DEFAULT)
+                if (decoded.isNotEmpty()) {
+                    writeBytes(decoded)
+                }
+            }
+        }
+        require(written.length() > 0L) { "Decoded video data is empty" }
+        Result.success(written)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

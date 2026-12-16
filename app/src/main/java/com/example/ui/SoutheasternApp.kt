@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -86,6 +87,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
 import com.example.auth.signOut
 import com.example.data.MusicRepository
+import com.example.data.ShortVideo
 import com.example.data.Track
 import com.example.data.UiState
 import com.example.ui.components.AccountSectionTab
@@ -98,6 +100,9 @@ import com.example.ui.components.LibrarySummaryBanner
 import com.example.ui.components.NowPlayingSheet
 import com.example.ui.components.PlayerBar
 import com.example.ui.components.ShareSongSheet
+import com.example.ui.components.ShortCameraRecorderScreen
+import com.example.ui.components.ShortCommentsSheet
+import com.example.ui.components.ShortsScreen
 import com.example.ui.components.SongLinkHelper
 import com.example.ui.components.SpotlightHeroCard
 import com.example.ui.components.StudioTopBar
@@ -106,7 +111,10 @@ import com.example.ui.components.TrackCard
 import com.example.ui.components.TrackDownloadSheet
 import com.example.ui.components.TrendingChartsRow
 import com.example.ui.components.UploadPasswordDialog
+import com.example.ui.components.UploadShortVideoDialog
 import com.example.ui.components.UploadTrackDialog
+import com.example.ui.components.WhatsAppContactCard
+import com.example.ui.components.WhatsAppContactHelper
 import com.example.audio.AudioFileHelper
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.StudioObsidian
@@ -228,16 +236,34 @@ private fun SoutheasternHomeScreen(
     val isSavingProfile by viewModel.isSavingProfile.collectAsStateWithLifecycle()
     val isSavingSettings by viewModel.isSavingSettings.collectAsStateWithLifecycle()
     val offlineCacheBytes by viewModel.offlineCacheBytes.collectAsStateWithLifecycle()
+    val shortVideosState by viewModel.shortVideosState.collectAsStateWithLifecycle()
+    val shortLikedIds by viewModel.shortLikedIds.collectAsStateWithLifecycle()
+    val downloadingShortIds by viewModel.downloadingShortIds.collectAsStateWithLifecycle()
+    val downloadedShortIds by viewModel.downloadedShortIds.collectAsStateWithLifecycle()
+    val selectedShortForComments by viewModel.selectedShortForComments.collectAsStateWithLifecycle()
+    val shortCommentsState by viewModel.shortCommentsState.collectAsStateWithLifecycle()
+    val shortUploadState by viewModel.shortUploadState.collectAsStateWithLifecycle()
+    val targetArtistForShortUpload by viewModel.targetArtistForShortUpload.collectAsStateWithLifecycle()
+    val prefilledSoundForShortUpload by viewModel.prefilledSoundForShortUpload.collectAsStateWithLifecycle()
+    val activeSoundContext by viewModel.activeSoundContext.collectAsStateWithLifecycle()
+    val isCameraRecorderOpen by viewModel.isCameraRecorderOpen.collectAsStateWithLifecycle()
+    val recordedCameraVideoUri by viewModel.recordedCameraVideoUri.collectAsStateWithLifecycle()
+    val pendingDeepLinkShortId by viewModel.pendingDeepLinkShortId.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var trackToDelete by remember { mutableStateOf<Track?>(null) }
+    var shortToDelete by remember { mutableStateOf<ShortVideo?>(null) }
     var showTop10Sheet by remember { mutableStateOf(false) }
     var accountSectionInitial by remember { mutableStateOf(AccountSectionTab.ARTIST_PROFILE) }
 
     LaunchedEffect(incomingDeepLinkUri) {
         val trackId = SongLinkHelper.extractTrackIdFromUri(incomingDeepLinkUri)
+        val shortId = SongLinkHelper.extractShortIdFromUri(incomingDeepLinkUri)
         if (trackId != null) {
             viewModel.queueDeepLinkTrackId(trackId)
+            onConsumeDeepLinkUri()
+        } else if (shortId != null) {
+            viewModel.queueDeepLinkShortId(shortId)
             onConsumeDeepLinkUri()
         }
     }
@@ -249,6 +275,10 @@ private fun SoutheasternHomeScreen(
 
     LaunchedEffect(tracksState) {
         viewModel.refreshOfflineCache(context)
+    }
+
+    LaunchedEffect(shortVideosState) {
+        viewModel.refreshShortDownloadsCache(context)
     }
 
     LaunchedEffect(snackbarMessage, snackbarShowViewDownloads) {
@@ -284,17 +314,19 @@ private fun SoutheasternHomeScreen(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    PlayerBar(
-                        playerState = playerState,
-                        hasTracks = allTracks.isNotEmpty(),
-                        isLiked = playerState.currentTrack?.let { likedIds.contains(it.id) } == true,
-                        onOpenNowPlaying = { viewModel.openNowPlaying() },
-                        onToggleLike = {
-                            playerState.currentTrack?.let { viewModel.toggleLike(it) }
-                        },
-                        onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
-                        onNext = { viewModel.playNext(context) }
-                    )
+                    if (activeTab != AppTab.SHORTS) {
+                        PlayerBar(
+                            playerState = playerState,
+                            hasTracks = allTracks.isNotEmpty(),
+                            isLiked = playerState.currentTrack?.let { likedIds.contains(it.id) } == true,
+                            onOpenNowPlaying = { viewModel.openNowPlaying() },
+                            onToggleLike = {
+                                playerState.currentTrack?.let { viewModel.toggleLike(it) }
+                            },
+                            onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                            onNext = { viewModel.playNext(context) }
+                        )
+                    }
 
                     NavigationBar(
                         containerColor = StudioSurface,
@@ -313,6 +345,20 @@ private fun SoutheasternHomeScreen(
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             modifier = Modifier.testTag("nav_discover_tab")
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == AppTab.SHORTS,
+                            onClick = { viewModel.setActiveTab(AppTab.SHORTS) },
+                            icon = { Icon(Icons.Rounded.SlowMotionVideo, contentDescription = null) },
+                            label = { Text("Shorts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = VibrantGold,
+                                selectedTextColor = VibrantGold,
+                                indicatorColor = ForestGreen.copy(alpha = 0.65f),
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.testTag("nav_shorts_tab")
                         )
                         NavigationBarItem(
                             selected = activeTab == AppTab.SEARCH,
@@ -417,7 +463,54 @@ private fun SoutheasternHomeScreen(
                         onOpenSettingsClick = {
                             accountSectionInitial = AccountSectionTab.SETTINGS
                             viewModel.openAccountTab()
-                        }
+                        },
+                        onContactWhatsAppClick = {
+                            WhatsAppContactHelper.openWhatsApp(
+                                context = context,
+                                onFallback = { msg -> viewModel.showMessage(msg) }
+                            )
+                        },
+                        onWhatsAppNotify = { msg -> viewModel.showMessage(msg) }
+                    )
+
+                    AppTab.SHORTS -> ShortsScreen(
+                        shortVideosState = shortVideosState,
+                        allTracks = allTracks,
+                        artistDirectory = artistDirectory,
+                        likedIds = shortLikedIds,
+                        downloadingShortIds = downloadingShortIds,
+                        downloadedShortIds = downloadedShortIds,
+                        currentUserId = user.uid,
+                        isAdmin = isAdmin,
+                        pendingDeepLinkShortId = pendingDeepLinkShortId,
+                        onConsumePendingDeepLink = { viewModel.clearPendingDeepLinkShortId() },
+                        resolveVideoSource = { shortVideo ->
+                            viewModel.resolvePlayableVideoSource(context, shortVideo)
+                        },
+                        onToggleLike = { shortVideo -> viewModel.toggleShortLike(shortVideo) },
+                        onOpenComments = { shortVideo -> viewModel.openShortComments(shortVideo) },
+                        onDownloadShort = { shortVideo ->
+                            viewModel.downloadShortVideo(context, shortVideo)
+                        },
+                        onShareShort = { shortVideo ->
+                            SongLinkHelper.launchSystemShortShare(context, shortVideo)
+                        },
+                        onRecordView = { shortVideo -> viewModel.recordShortView(shortVideo) },
+                        onUploadShortClick = { viewModel.openShortUploadFlow() },
+                        onOpenCameraClick = { viewModel.openCameraWithSound() },
+                        onUseSoundCamera = { soundCtx ->
+                            viewModel.openCameraWithSound(soundContext = soundCtx)
+                        },
+                        onUseSoundUpload = { soundCtx ->
+                            viewModel.openShortUploadFlow(soundContext = soundCtx)
+                        },
+                        onPlayMatchingTrack = { track ->
+                            viewModel.setActiveTab(AppTab.DISCOVER)
+                            viewModel.playOrToggleTrack(context, track)
+                            viewModel.openTrackView(track)
+                        },
+                        onDeleteShortClick = { shortVideo -> shortToDelete = shortVideo },
+                        onWhatsAppNotify = { msg -> viewModel.showMessage(msg) }
                     )
 
                     AppTab.SEARCH -> SearchContent(
@@ -535,7 +628,8 @@ private fun SoutheasternHomeScreen(
                         onDeleteTrack = { track -> trackToDelete = track },
                         onViewTrack = { track -> viewModel.openTrackView(track) },
                         onShareTrack = shareTrack,
-                        onUploadToArtist = { artist -> viewModel.openUploadFlow(targetArtist = artist) }
+                        onUploadToArtist = { artist -> viewModel.openUploadFlow(targetArtist = artist) },
+                        onWhatsAppNotify = { msg -> viewModel.showMessage(msg) }
                     )
                 }
             }
@@ -571,6 +665,28 @@ private fun SoutheasternHomeScreen(
                     onPlayQueueTrack = { queued -> viewModel.playOrToggleTrack(context, queued) }
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = isCameraRecorderOpen,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        ) {
+            ShortCameraRecorderScreen(
+                soundContext = activeSoundContext,
+                resolveVideoSource = { shortVideo ->
+                    viewModel.resolvePlayableVideoSource(context, shortVideo)
+                },
+                onClose = { viewModel.closeCameraRecorder() },
+                onPickVideoFallback = {
+                    val currentSound = activeSoundContext
+                    viewModel.closeCameraRecorder()
+                    viewModel.openShortUploadFlow(soundContext = currentSound)
+                },
+                onVideoReady = { videoUri, soundCtx ->
+                    viewModel.onCameraVideoCaptured(videoUri, soundCtx)
+                }
+            )
         }
     }
 
@@ -690,6 +806,61 @@ private fun SoutheasternHomeScreen(
         )
     }
 
+    if (shortUploadState.isVisible) {
+        val prefillArtist = artistProfile?.artistName?.takeIf { it.isNotBlank() }
+            ?: viewModel.userDisplayName.takeIf { it != "Listener" }
+            ?: if (isAdmin) "God's plan" else "Southeastern Creator"
+        val prefillGenre = artistProfile?.primaryGenre?.takeIf { it.isNotBlank() }
+            ?: MusicGenres.UPLOAD_OPTIONS.first()
+        UploadShortVideoDialog(
+            uploadState = shortUploadState,
+            defaultCreatorName = prefillArtist,
+            defaultGenre = prefillGenre,
+            isAdmin = isAdmin,
+            artistAccounts = artistDirectory,
+            initialTargetArtist = targetArtistForShortUpload,
+            initialSoundTitle = prefilledSoundForShortUpload,
+            initialVideoUri = recordedCameraVideoUri,
+            initialSoundCreatorName = activeSoundContext?.soundCreatorName,
+            availableSongs = allTracks,
+            onOpenCameraClick = {
+                val ctx = activeSoundContext
+                viewModel.closeShortUploadModal()
+                viewModel.openCameraWithSound(soundContext = ctx)
+            },
+            onDismiss = { viewModel.closeShortUploadModal() },
+            onPublish = { caption, creatorName, soundTitle, genre, videoUri, videoStreamUrl, targetArtistUserId ->
+                viewModel.publishShortVideo(
+                    context = context,
+                    caption = caption,
+                    creatorName = creatorName,
+                    soundTitle = soundTitle,
+                    genre = genre,
+                    videoUri = videoUri,
+                    videoStreamUrl = videoStreamUrl,
+                    targetArtistUserId = targetArtistUserId
+                )
+            }
+        )
+    }
+
+    selectedShortForComments?.let { shortVideo ->
+        ShortCommentsSheet(
+            shortVideo = shortVideo,
+            commentsState = shortCommentsState,
+            currentUserId = user.uid,
+            defaultAuthorName = viewModel.userDisplayName,
+            isAdmin = isAdmin,
+            onDismiss = { viewModel.closeShortComments() },
+            onPostComment = { author, text, onDone ->
+                viewModel.postShortComment(author, text, onDone)
+            },
+            onDeleteComment = { commentId ->
+                viewModel.deleteShortComment(commentId)
+            }
+        )
+    }
+
     trackToDelete?.let { track ->
         AlertDialog(
             onDismissRequest = { trackToDelete = null },
@@ -707,6 +878,29 @@ private fun SoutheasternHomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { trackToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    shortToDelete?.let { shortVideo ->
+        AlertDialog(
+            onDismissRequest = { shortToDelete = null },
+            title = { Text("Delete Short Video") },
+            text = { Text("Remove this short video by ${shortVideo.creatorName} from Southeastern Blog? This cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteShortVideo(shortVideo)
+                        shortToDelete = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { shortToDelete = null }) {
                     Text("Cancel")
                 }
             }
@@ -751,7 +945,9 @@ private fun DiscoverContent(
     onShareTrack: (Track) -> Unit,
     onSeeAllTop10Click: () -> Unit,
     onOpenAccountClick: () -> Unit,
-    onOpenSettingsClick: () -> Unit
+    onOpenSettingsClick: () -> Unit,
+    onContactWhatsAppClick: () -> Unit,
+    onWhatsAppNotify: (String) -> Unit
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
@@ -773,7 +969,8 @@ private fun DiscoverContent(
                 showUploadButton = isAdmin,
                 onViewDownloadsClick = onViewDownloadsClick,
                 onOpenAccountClick = onOpenAccountClick,
-                onOpenSettingsClick = onOpenSettingsClick
+                onOpenSettingsClick = onOpenSettingsClick,
+                onContactWhatsAppClick = onContactWhatsAppClick
             )
         }
 
@@ -948,6 +1145,13 @@ private fun DiscoverContent(
                     }
                 }
             }
+        }
+
+        item(span = { GridItemSpan(columns) }) {
+            WhatsAppContactCard(
+                onNotify = onWhatsAppNotify,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
         }
     }
 }
